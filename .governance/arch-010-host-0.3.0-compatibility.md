@@ -68,6 +68,17 @@
 | `tests/host-wire-schema.mjs` / `host-radar.mjs` | 35 / 66 assertions |
 | `node scripts/host-doctor.mjs`（0.3.0 树） | **compatible**（必须改 0 · 建议改 4 = 类型锚不可验 + additive 增量） |
 
+### 真机显示证据（P10-③）
+
+2026-12-16 07:5x 桌面端实拍（运行宿主 `0.3.0-rc.2`，插件为 `link:` 工作树，版本 `0.9.0`）：
+`设置 → Agent 路由` 页正常渲染，健康行绿字「宿主面正常 · 宿主版本: dsh-llm 0.3.0-rc.2 ·
+dsh-tools 0.3.0-rc.2 · typert-protocol 0.3.0-rc.2 · 实测基线 0.3.0」，总开关勾选，
+四张分类卡（预设 Agent 6 / 专业 Agent 2 / 多模态账号 9·0 / 统计 2014 调用·11 失败）齐全。
+截图：[`evidence-arch-010-agent-router-0.3.0.png`](evidence-arch-010-agent-router-0.3.0.png)。
+宿主侧交叉证据：`plugin_manager list_plugins` 中 `include:router`（`dsh-agent-router`）与
+`include:tool-router`（`dsh-agent-router/tool`）均 `enabled: true` / `fiberPhase: active`；
+本会话工具集含 `route_agent`。
+
 ## 7. 残余风险与跟进
 
 | 风险 | 等级 | 处置 |
