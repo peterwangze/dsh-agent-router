@@ -94,9 +94,9 @@ const ROOT_DIR = join(dirname(fileURLToPath(import.meta.url)), '..')
 const {
   HOST_DIAG_LIMIT, noteHostDiag, hostDiagnostics, registerFaceProbes, faceHealthSnapshot, runFaceProbes,
   packageVersionOf, hostVersionsOf,
-  CLIENT_REMOTE_FACES, probeRemoteFace, clientRemotesHealth, createClientRemotes,
+  CLIENT_REMOTE_FACES, CLIENT_REMOTE_CAPABILITIES, probeRemoteFace, probeRemoteCapability, resolveRemoteBinding, clientRemotesHealth, createClientRemotes,
   probeLlmAdapterFace, probeSessionSelectFace,
-  serviceFaceOf, agentsRegistryOf, llmOf, ctxServiceFaceProbes,
+  serviceFaceOf, agentsRegistryOf, llmOf, ctxServiceFaceProbes, subagentSpawnApiOf,
   FORWARDED_EVENT_ALLOWLIST, MANAGED_EVENTS, isForwardedEvent, subscribeEvents, armEventGate,
   FIBER_INJECT, CLIENT_PACKAGE_INJECT, probeFiberInjectFaces, noteInjectFaceGaps,
   DEPENDENCY_LEDGER, RED_TEST_GAPS, CTX_SERVICES, HOST_PACKAGE_NAMES, HOST_PACKAGE_REGISTRY,
@@ -215,7 +215,25 @@ console.log('domain skeleton probes (real probing behavior):')
   check('probeRemoteFace: namespace absent → missing + host-face-missing code', probeRemoteFace(ctxMissing, 'llm').state === 'missing' && probeRemoteFace(ctxMissing, 'llm').detail.includes('host-face-missing'))
   check('probeRemoteFace: method shape drift → degraded + host-face-shape code', probeRemoteFace(ctxShape, 'llm').state === 'degraded' && probeRemoteFace(ctxShape, 'llm').detail.includes('host-face-shape'))
   check('CLIENT_REMOTE_FACES covers the five FIX-028 namespaces with method shape contracts', ['llm', 'settings', 'credentials', 'agentPresets', 'session'].every((name) => Array.isArray(CLIENT_REMOTE_FACES[name]) && CLIENT_REMOTE_FACES[name].length > 0))
-  check('clientRemotesHealth probes every registry face', clientRemotesHealth(ctxFull).length === Object.keys(CLIENT_REMOTE_FACES).length && clientRemotesHealth(ctxFull).every((face) => FACE_STATES.includes(face.state)))
+  check('clientRemotesHealth probes every registry face + every capability face（ARCH-010：能力面并入同一健康快照）',
+    clientRemotesHealth(ctxFull).length === Object.keys(CLIENT_REMOTE_FACES).length + Object.keys(CLIENT_REMOTE_CAPABILITIES).length
+    && clientRemotesHealth(ctxFull).every((face) => FACE_STATES.includes(face.state)))
+  // ARCH-010 能力绑定：候选按序命中 / 全缺时 tried 可读 / 健康面按能力名报告落点。
+  check('resolveRemoteBinding: 0.3.0 形状（remote.models.catalog）→ 首选候选命中',
+    (() => { const b = resolveRemoteBinding({ get: (name) => (name === 'remote.models' ? { catalog: async () => ({ ok: true }) } : undefined) }, 'modelCatalog'); return b.face === 'models' && b.method === 'catalog' && b.tried.length === 0 })())
+  check('resolveRemoteBinding: 0.2.x 形状（remote.session.modelCatalog）→ 兜底候选命中且 tried 记录首选 miss',
+    (() => { const b = resolveRemoteBinding({ get: (name) => (name === 'remote.session' ? { modelCatalog: async () => ({ ok: true }) } : undefined) }, 'modelCatalog'); return b.face === 'session' && b.method === 'modelCatalog' && b.tried[0] === 'models:missing' })())
+  check('resolveRemoteBinding: 双落点皆缺 → ref=null（调用点据此给 host-capability-missing 信封，不静默降级）',
+    (() => { const b = resolveRemoteBinding({ get: () => undefined }, 'modelCatalog'); return b.ref === null && b.tried.length === 2 })())
+  check('probeRemoteCapability: ok 时 detail = 绑定落点（徽章可见「绑到哪」）；missing 时 detail 带候选失败清单',
+    (() => { const ok = probeRemoteCapability({ get: (name) => (name === 'remote.models' ? { catalog: () => {} } : undefined) }, 'modelCatalog'); const bad = probeRemoteCapability({ get: () => undefined }, 'modelCatalog'); return ok.state === 'ok' && ok.detail === 'models.catalog' && bad.state === 'missing' && bad.detail.includes('models:missing') })())
+  // ARCH-010 审计实证面：subagents 委派能力判别（宿主 0.2.x/0.3.0 只有激活模型）。
+  check('subagentSpawnApiOf: 旧式 start 在场 → start（桩宿主/未来回落面）',
+    subagentSpawnApiOf({ start: () => {} }).kind === 'start')
+  check('subagentSpawnApiOf: 实测宿主形态（仅 startActivation）→ activation-only，detail 指明真实可用面',
+    (() => { const api = subagentSpawnApiOf({ startActivation: async () => ({ name: 'x' }), registerProvider: () => {}, getProvider: () => ({}) }); return api.kind === 'activation-only' && api.detail.includes('startActivation') })())
+  check('subagentSpawnApiOf: 服务缺失/无相关方法 → none（调用点给「服务缺失」而非「方法缺失」语义）',
+    subagentSpawnApiOf(null).kind === 'none' && subagentSpawnApiOf({}).kind === 'none' && subagentSpawnApiOf(null).detail.includes('服务缺失'))
   // 6b. llm-selection：适配器注册面 + 会话选择面（§4.3 域 2；宿主锚点
   //     dsh-api-session-controller index.js:605 selectModel）。
   check('probeSessionSelectFace: sessionController.selectModel present → ok', probeSessionSelectFace({ get: (name) => (name === 'sessionController' ? { selectModel: async () => ({ selected: {} }) } : undefined) }).state === 'ok')
@@ -375,7 +393,26 @@ console.log('B2 client-remotes domain (degraded semantics + browser mirror parit
   const providersEnvelope = await remotes.api.llm.providers({})
   check('B2: ok 路径信封与 FIX-028 旧形状逐字一致（{result:{ok,value}}——消费点零改动承诺）', providersEnvelope.result.ok === true && Array.isArray(providersEnvelope.result.value.providers) && providersEnvelope.result.value.providers.length === 1 && providersEnvelope.result.value.providers[0].provider === 'gateway' && providersEnvelope.result.value.providers[0].active === true && providersEnvelope.result.value.providers[0].declared === true)
   const modelsEnvelope = await remotes.api.llm.models({})
-  check('B2: llm.models 映射 session.modelCatalog groups/failures（行为零回退）', modelsEnvelope.result.ok === true && modelsEnvelope.result.value.groups[0].id === 'gateway' && modelsEnvelope.result.value.failures.length === 0)
+  check('B2: llm.models 经**能力绑定**兜底命中 0.2.x 落点（session.modelCatalog）→ groups/failures（行为零回退）',
+    modelsEnvelope.result.ok === true && modelsEnvelope.result.value.groups[0].id === 'gateway' && modelsEnvelope.result.value.failures.length === 0)
+  // ARCH-010：0.3.0 形状（模型目录已在 remote.models.catalog，session 面只剩 selectModel）——
+  //   同一 api.llm.models 消费面必须工作；这就是本批要修的 ABI 断点。
+  const okCatalog = { default: { provider: 'deepseek-official', model: 'deepseek-v4-pro' }, routableProviders: ['gateway'], groups: [{ id: 'gateway', models: [{ id: 'new-m', name: 'New M' }] }], failures: [] }
+  const nextCtx = { get: (name) => (name === 'remote.models' ? { catalog: async () => ({ ok: true, value: okCatalog }) } : name === 'remote.session' ? { selectModel: async () => ({ ok: true, value: { selected: {} } }) } : undefined), remote: {} }
+  const nextRemotes = createClientRemotes(nextCtx)
+  const nextEnvelope = await nextRemotes.api.llm.models({})
+  check('B2/ARCH-010: 0.3.0 形状（remote.models.catalog）→ 首选候选命中，旧信封面 groups/failures 逐字同形',
+    nextEnvelope.result.ok === true && nextEnvelope.result.value.groups[0].id === 'gateway' && nextEnvelope.result.value.groups[0].models[0].id === 'new-m' && nextEnvelope.result.value.failures.length === 0)
+  check('B2/ARCH-010: 健康面按能力名报告并把绑定落点写进 detail（徽章/诊断可读：modelCatalog → models.catalog）',
+    nextRemotes.health().faces.find((face) => face.name === 'modelCatalog')?.state === 'ok'
+    && nextRemotes.health().faces.find((face) => face.name === 'modelCatalog')?.detail === 'models.catalog'
+    && remotes.health().faces.find((face) => face.name === 'modelCatalog')?.detail === 'session.modelCatalog')
+  // 双落点皆缺：不得静默返回空目录——降级信封 + 候选失败清单可观测（P8）。
+  const noCatalogCtx = { get: (name) => (name === 'remote.session' ? { selectModel: async () => ({ ok: true, value: { selected: {} } }) } : undefined), remote: {} }
+  const noCatalogEnvelope = await createClientRemotes(noCatalogCtx).api.llm.models({})
+  check('B2/ARCH-010: 模型目录能力两代落点皆缺 → 降级信封 + 候选失败清单（不静默返回空 groups）',
+    noCatalogEnvelope.result.ok === false && noCatalogEnvelope.result.error.code === 'host-face-missing'
+    && /models:missing/.test(noCatalogEnvelope.result.error.message) && /session\.modelCatalog/.test(noCatalogEnvelope.result.error.message))
   const selectEnvelope = await remotes.api.sessions.selectModel({ sessionId: 's1', provider: 'gateway', model: 'old-m' })
   check('B2: sessions.selectModel 直通信封（envelopeOf 路径零回退）', selectEnvelope.result.ok === true && selectEnvelope.result.value.selected.provider === 'gateway')
   // 面缺失（任务验收场景：stub 掉 remote.llm）——同 fixture 其余四面在。
@@ -398,7 +435,10 @@ console.log('B2 client-remotes domain (degraded semantics + browser mirror parit
   check('B2: 宿主调用被拒 → host-face-call 信封（透传宿主错误消息）', rejectEnvelope.result.ok === false && rejectEnvelope.result.error.code === 'host-face-call' && rejectEnvelope.result.error.message.includes('gateway exploded'))
   // health()：徽章数据源（五面探测快照）+ face-degraded 诊断轨迹（P8）。
   const mixedHealth = mixedRemotes.health()
-  check('B2: health().faces 探测五命名空间——llm missing 且兄弟四面 ok（徽章数据源）', mixedHealth.faces.length === Object.keys(CLIENT_REMOTE_FACES).length && mixedHealth.faces.find((face) => face.name === 'llm').state === 'missing' && mixedHealth.faces.filter((face) => face.state === 'ok').length === 4)
+  check('B2: health().faces 探测五命名空间 + 能力面——llm missing，兄弟四面与 modelCatalog 能力面 ok（徽章数据源）',
+    mixedHealth.faces.length === Object.keys(CLIENT_REMOTE_FACES).length + Object.keys(CLIENT_REMOTE_CAPABILITIES).length
+    && mixedHealth.faces.find((face) => face.name === 'llm').state === 'missing'
+    && mixedHealth.faces.filter((face) => face.state === 'ok').length === 4 + Object.keys(CLIENT_REMOTE_CAPABILITIES).length)
   check('B2: 降级调用记 face-degraded 诊断事件（health().diag 可观测，P8）', mixedHealth.diag.some((entry) => entry.kind === 'face-degraded' && entry.face === 'remote.llm' && entry.code === 'host-face-missing' && typeof entry.at === 'number'))
   check('B2: 权威单点降级事件同步上行全局环形（noteHostDiag——RPC 可见面）', hostDiagnostics().entries.some((entry) => entry.kind === 'face-degraded' && entry.face === 'remote.llm' && entry.code === 'host-face-missing'))
   // 7b. 浏览器包镜像 parity（lib/client.js 无法 import Node ESM——镜像纪律，
@@ -463,7 +503,9 @@ console.log('B4 ctx-services batch (scatter whitelist + cumulative bindings):')
       'prestep.js': { sessionProjections: 1, llm: 1 },
       'tool.js': { router: 3 },
       'preset-defaults.js': { agentDefaultModel: 1 },
-      'client.js': { 'remote.*': 2, 'dynamic-inject': 1, 'remote.router': 3, conversation: 1, modelDirectories: 2 },
+      // ARCH-010：`remote.*` 2 → 3（新增处 = 镜像内的 resolveRemoteBinding 候选探测单点，
+      // 替代原先写死在调用点的 `session` 面名——非域外新增散点）。
+      'client.js': { 'remote.*': 3, 'dynamic-inject': 1, 'remote.router': 3, conversation: 1, modelDirectories: 2 },
     }
     const diffs = []
     for (const file of readdirSync(join(ROOT_DIR, 'lib')).filter((name) => name.endsWith('.js'))) {
@@ -1257,7 +1299,9 @@ console.log('B5 events domain batch (managed events + forwarded whitelist double
         'stateOf(session, \'modelSelection\') → projectionState.pending',
         'llm_listConfigurableProviders_result schema',
         'llm_listProviders_result schema',
-        'session_modelCatalog_result schema',
+        // ARCH-010：0.3.0 起模型目录锚点符号换落点 → 新鲜锚 = models_catalog_result（候选组里的新符号）；
+        // 旧符号 session_modelCatalog_result 仍在契约条目的 anchor 文本内（候选说明），故只换新鲜锚。
+        'models_catalog_result schema',
         'settings_describe_result schema',
         'credentials_describe_result schema',
         'agentPresets_list_result schema',
@@ -1460,7 +1504,9 @@ console.log('B5 events domain batch (managed events + forwarded whitelist double
     //   字段**刻意**指向消费者行号（台账语义 = 单点审计「用了宿主什么、缺了会怎样」），
     //   故无旧锚可清；fresh = 代表性证据锚串在场（台账若删证据/改指即红）。台账内部
     //   行号漂移不解除其义务，由刷新批次统一复核（同 §R3 宿主锚核验纪律）。
-    { file: ['lib', 'host-abi', 'dependency-ledger.js'], stale: [], fresh: ['lib/service.js:1489 subagentsOf', 'lib/prestep.js:224', 'lib/preset-defaults.js:402', 'lib/tool.js:30 inject 声明'] },
+      // ARCH-010：subagents 条目改锚能力判别（subagentSpawnApiOf）——行号锚在守卫/诊断增补后
+      // 必然漂移，锚「判别函数名」才能随实现演进；:1521 行号锚同批移除。
+      { file: ['lib', 'host-abi', 'dependency-ledger.js'], stale: ['lib/service.js:1489 subagentsOf'], fresh: ['subagentSpawnApiOf 判别', 'lib/prestep.js:224', 'lib/preset-defaults.js:402', 'lib/tool.js:30 inject 声明'] },
     // FIX-059：tests/host-event-chain.mjs 首含行号式锚（FIX-059 行为臂头注的宿主 getter-only
     //   事实锚 L440-453——对象 = 宿主 dsh-api-session-controller 的 agentOptions() getter-only
     //   活视图区间，钉死事实 1）。stale 空 = 首含锚、无旧锚可清；fresh = 锚串在场（锚失即红
@@ -1954,12 +2000,18 @@ console.log('R2 capability negotiation tri-state (matched / compatible-unknown /
     for (const match of snapshotSourceR2.slice(arrayStartR2, arrayEndR2).matchAll(/\{([^}]*)\}/g)) {
       const entry = {}
       for (const pair of match[1].matchAll(/([A-Za-z0-9_]+)\s*:\s*'([^']*)'/g)) entry[pair[1]] = pair[2]
+      // ARCH-009：`verified` 是字符串数组（同代际已实测构建集合）——上面的字符串对正则
+      // 抓不到它，漏解析会让 canonicalOf 两侧键集不等（假红）。数组字面量按引号项逐项取。
+      for (const pair of match[1].matchAll(/([A-Za-z0-9_]+)\s*:\s*\[([^\]]*)\]/g)) {
+        entry[pair[1]] = [...pair[2].matchAll(/'([^']*)'/g)].map((item) => item[1])
+      }
       parsedRegistryR2.push(entry)
     }
   }
   check('R2-a: 基线档案表与 HOST_BASELINE_REGISTRY（snapshot 权威源）值级相等（P5 单源——任一侧漂移即红；解析失败亦红非静默）',
     Array.isArray(HOST_BASELINE_REGISTRY) && parsedRegistryR2.length > 0
     && parsedRegistryR2.every((entry) => ['id', 'status', 'dsh', 'dshPackages', 'cordis', 'schemastery'].every((key) => typeof entry[key] === 'string' && entry[key]))
+    && parsedRegistryR2.every((entry) => Array.isArray(entry.verified) && entry.verified.length > 0 && entry.verified.every((value) => typeof value === 'string' && value))
     && JSON.stringify(parsedRegistryR2.map(canonicalOf)) === JSON.stringify(HOST_BASELINE_REGISTRY.map(canonicalOf)),
     { parsed: parsedRegistryR2, lib: HOST_BASELINE_REGISTRY })
   check('R2-a: 协商态词汇表 = 恰三态（matched/compatible-unknown/incompatible）',
@@ -1977,6 +2029,27 @@ console.log('R2 capability negotiation tri-state (matched / compatible-unknown /
     hostCapabilityProfile({ versions: versionsOfR2(frozenR2.dshPackages), faces: okFacesR2 }).state === 'matched')
   check('R2-b 边界: 单键漂移的混合组合不算 ∈ 档案（→ compatible-unknown，不误判 matched）',
     hostCapabilityProfile({ versions: { llm: frozenR2.dsh, tools: primaryR2.dshPackages, typertProtocol: primaryR2.dshPackages }, faces: okFacesR2 }).state === 'compatible-unknown')
+  // R2-b 扩展（ARCH-009）：同代际**非代表构建**（∈ verified 集合）→ matched；同代际但
+  // ∉ 集合的构建 → compatible-unknown（不按 major.minor 放行——同代补丁也可能断契约，
+  // 本批实测的 0.2.2-rc.5 正是「同代但判据层被打穿」的样本，故集合判定不得退化成代际判定）。
+  // 机制存在性判据 = **注册表里至少有一项**登记了同代第二实测构建（当前 = 0.2.2 的 rc.1/rc.5）。
+  // 不绑定 primary：新开 primary 代际时首轮只有代表构建一个（尚无「同代第二构建」可实测），
+  // 若绑定 primary 会把「机制未被使用过」误报成「机制坏了」——判据应证机制，不应证时点。
+  const secondaryEntryR2 = HOST_BASELINE_REGISTRY.find((entry) => (entry.verified ?? []).some((version) => version !== entry.dshPackages)) ?? null
+  const secondaryBuildR2 = secondaryEntryR2?.verified.find((version) => version !== secondaryEntryR2.dshPackages) ?? null
+  check(`R2-b 扩展: 基线注册表登记了同代第二实测构建（entry=${secondaryEntryR2?.id ?? 'none'}，verified=${JSON.stringify(secondaryEntryR2?.verified ?? [])}——机制在用）`,
+    secondaryBuildR2 !== null, secondaryEntryR2?.verified)
+  if (secondaryBuildR2 !== null && secondaryEntryR2 !== null) {
+    const matchedSecondaryR2 = hostCapabilityProfile({ versions: versionsOfR2(secondaryBuildR2), faces: okFacesR2 })
+    check(`R2-b 扩展: 同代际非代表构建 ${secondaryBuildR2}（∈ verified）→ matched（baselineId = ${secondaryEntryR2.id}）`,
+      matchedSecondaryR2.state === 'matched' && matchedSecondaryR2.baselineId === secondaryEntryR2.id, matchedSecondaryR2)
+    check(`R2-b 扩展: 同代际但 ∉ verified 的构建（${secondaryEntryR2.id}-rc.999）→ compatible-unknown（不按 major.minor 放行）`,
+      hostCapabilityProfile({ versions: versionsOfR2(`${secondaryEntryR2.id}-rc.999`), faces: okFacesR2 }).state === 'compatible-unknown')
+  }
+  check('R2-b 扩展: verifiedBuildsOf 对未登记 verified 的旧档案形态回落为 [dshPackages]（向后兼容；空档案 → 空集）',
+    JSON.stringify(versionModuleR2.verifiedBuildsOf({ dshPackages: '1.2.3-rc.4' })) === JSON.stringify(['1.2.3-rc.4'])
+    && JSON.stringify(versionModuleR2.verifiedBuildsOf({ dshPackages: '1.2.3-rc.4', verified: ['1.2.3-rc.5'] })) === JSON.stringify(['1.2.3-rc.5'])
+    && JSON.stringify(versionModuleR2.verifiedBuildsOf({})) === '[]')
 
   // R2-c. compatible-unknown（gate-pass-unknown regime 可达态）：∉ 档案但面全绿 →
   //   黄态 + 一次性诊断事件（同版本组合只记一次——§7.1 去重语义）。
@@ -2280,4 +2353,3 @@ console.log('R3 host-package generation self-check (domain 8: routed-vs-anchor s
 
 console.log(failures === 0 ? `\nALL HOST ABI HEALTH TESTS PASSED (${passed} assertions)` : `\n${failures} FAILURE(S) (${passed} passed)`)
 process.exit(failures === 0 ? 0 : 1)
-

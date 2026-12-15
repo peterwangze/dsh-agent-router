@@ -10,7 +10,7 @@
   "pending_txn": null,
   "schema_version": 1,
   "tool": "governance-write-guard/violation-state-machine",
-  "updated_at": "2026-11-09T10:25:54",
+  "updated_at": "2026-11-09T10:50:13",
   "violations": {
     "WV-01013bc43fba81bc0483e1f9b73a5422": {
       "after_hash": "87ea2c1baa141e750e3bba980db093ef",
@@ -1259,6 +1259,32 @@
       "type": "unattributed_row_change",
       "violation_id": "WV-b237c0b38fb7e10fd85302a1b1095125",
       "workflow_run_id": "run-ed304e37d202bcfd39850e81edb05594"
+    },
+    "WV-b2449f68bc1791091c5245a973287853": {
+      "after_hash": "60a0a4054532ab2adfa7301fd111d18c",
+      "before_hash": null,
+      "consumption_event": null,
+      "escalated": false,
+      "escalated_at": null,
+      "family": "evidence-log.md",
+      "family_kind": "text",
+      "file": ".governance/evidence-log.md",
+      "first_seen": "2026-11-09T10:50:13",
+      "grant_id": null,
+      "hook_identity": "governance-write-guard/cli",
+      "last_seen": "2026-11-09T10:50:13",
+      "last_session_id": null,
+      "line": 863,
+      "notes": "",
+      "object_id": "EVD-24",
+      "occurrence": 1,
+      "session_id": null,
+      "session_triggers": {},
+      "snapshot": "| EVD-24 | FIX-059 | 真机用户验收收口 | 目标对齐：P10-③ 真机显示证据闭环——用户 10:47 确认「验证OK了」。 | 事实依据：宿主 10:47:10 重启装载 v0.8.2 代码；机器侧独立证据 = 新会话 0a526f2b 构造期 seed 含 model/selection ► z",
+      "status": "open",
+      "type": "unattributed_row_change",
+      "violation_id": "WV-b2449f68bc1791091c5245a973287853",
+      "workflow_run_id": "run-c69efa3cc6d3a64c22881b3ac4c30173"
     },
     "WV-c298be218ec727435ff33284d46da2fe": {
       "after_hash": "1be586b62a4cf10597bfb1d088226af2",

@@ -2315,6 +2315,28 @@ export async function runClientRender(check) {
     missingFaces.clear()
   }
 
+  // ── ARCH-010：宿主 0.3.0 客户端面断点（模型目录迁 remote.models.catalog）────
+  // 0.3.0 起 `remote.session` 只剩 selectModel，目录在 `remote.models.catalog`；
+  // 浏览器包必须以**能力绑定**候选序解析（首选 models.catalog、兜底 session.modelCatalog），
+  // 且 remote.models 不在 inject 静态声明内（0.2.x 没有该命名空间——静态声明即装载期缺面）。
+  {
+    const host03Ctx = {
+      get: (key) => (key === 'remote.models'
+        ? { catalog: async () => ({ ok: true, value: { default: { provider: 'deepseek-official', model: 'deepseek-v4-pro' }, routableProviders: ['gateway'], groups: [{ id: 'gateway', models: [{ id: 'new-m', name: 'New M' }] }], failures: [] } }) }
+        : key === 'remote.session' ? { selectModel: async () => ({ ok: true, value: { selected: {} } }) } : undefined),
+      remote: {},
+    }
+    const remotes03 = bundleExports.createClientRemotes(host03Ctx)
+    const models03 = await remotes03.api.llm.models({})
+    check('ARCH-010: 0.3.0 形状（session 面无 modelCatalog）→ api.llm.models 经能力绑定首选 remote.models.catalog',
+      models03.result.ok === true && models03.result.value.groups[0].models[0].id === 'new-m' && models03.result.value.failures.length === 0)
+    check('ARCH-010: 健康面把模型目录能力单列（name=modelCatalog，detail=实际绑定落点）',
+      remotes03.health().faces.some((face) => face.name === 'modelCatalog' && face.state === 'ok' && face.detail === 'models.catalog')
+      && remotes03.health().faces.find((face) => face.name === 'session')?.state === 'ok')
+    check('ARCH-010: 静态 inject 不含 remote.models / models（0.2.x 装载期缺面）——机会式解析是唯一合法通路',
+      !(bundleExports.inject ?? []).some((name) => String(name).startsWith('remote.models') || name === 'models'))
+  }
+
   // ── EVO-023（ARCH-004 B5）：客户端订阅面收敛 + 设置页轮询治理判别 ────────
   // 1) D-2 死订阅修复判别（§0.5 Analyst D-2 / §4.3 域 4 能力探测）：旧代码
   //    订 credentials/updated——该名不在宿主转发白名单（单一声明源

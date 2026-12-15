@@ -62,6 +62,7 @@ import { RouterService } from '../lib/service.js'
 import { AttachmentRegistry, isAttachmentId, ATTACHMENT_REGISTRY_MAX_ENTRIES, ATTACHMENT_FETCH_TIMEOUT_MS, ATTACHMENT_ERROR_CODES, probeImageDimensions } from '../lib/attachments.js'
 import { installAdmissionWrapper, WRAP_SUFFIX, MODALITY_ENTRIES, minimalImageRewrite } from '../lib/wrapper.js'
 import { installPreStep } from '../lib/prestep.js'
+import { hostDiagnostics } from '../lib/host-abi/index.js'
 import { mkdtempSync, rmSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { tmpdir, homedir } from 'node:os'
@@ -465,6 +466,29 @@ console.log('C. route_agent 工具全链路:')
     await runTool({ agent: 'helper', task: '无文件', files: [] })
     const promptText = delegationRequests[delegationRequests.length - 1]?.prompt?.[0]?.text ?? ''
     check('[C11] files 空数组零注入', delegationRequests.length === before + 1 && !promptText.includes('待处理文件'))
+  }
+  // C12a（ARCH-010 实测宿主面）：subagents 只有激活模型（startActivation，无 start）——
+  //   agent 类型必须给出**精确成因**（点名缺的 API 与真实可用面）并上行诊断；
+  //   旧文案「subagent 服务不可用」会把方法缺失伪装成服务缺失（同一路径两种成因不可区分）。
+  {
+    // cordis 禁止重复 provide 同名服务 → 用「方法级注入」（同一 RouterService 原型 +
+    // 伪造 ctx 面）：判别点 = 能力门本身，命门前不触碰其它成员（P8 成因精确）。
+    const diagCount = () => hostDiagnostics().entries.filter((entry) => entry.kind === 'capability-missing' && entry.face === 'subagents.spawn').length
+    const diagBefore = diagCount()
+    const activationOnlyCtx = { get: (name) => (name === 'subagents' ? { startActivation: async () => ({ name: 'child' }), registerProvider: () => {}, getProvider: () => ({}) } : undefined) }
+    let activationMessage = ''
+    try {
+      await RouterService.prototype.runAgentDelegation.call({ ctx: activationOnlyCtx }, { id: 'helper' }, { task: '委派', images: [], exec: execOf() })
+    } catch (error) { activationMessage = String(error?.message ?? error) }
+    check('[C12a] 激活模型宿主 → 错误点名 start("spawn") 与真实可用面 startActivation（成因精确，不再误报「服务不可用」）',
+      activationMessage.includes('start("spawn"') && activationMessage.includes('startActivation') && !activationMessage.includes('subagent 服务不可用'))
+    check('[C12a] 该失败入宿主诊断环形 capability-missing:subagents.spawn（P8 可观测）', diagCount() === diagBefore + 1)
+    let missingMessage = ''
+    try {
+      await RouterService.prototype.runAgentDelegation.call({ ctx: { get: () => undefined } }, { id: 'helper' }, { task: '委派', images: [], exec: execOf() })
+    } catch (error) { missingMessage = String(error?.message ?? error) }
+    check('[C12a] 服务缺失 → 成因是「服务缺失」而非「方法缺失」（两成因可区分）',
+      missingMessage.includes('服务缺失') && !missingMessage.includes('startActivation'))
   }
   // C12 判别：未知 agent 明确报错（不静默 fallback）。
   check('[C12] 未知 agent 明确报错', await rejects(() => runTool({ agent: 'nope', task: 'x' }), '未知 agent'))

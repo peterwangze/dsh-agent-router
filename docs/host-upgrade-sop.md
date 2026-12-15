@@ -12,9 +12,15 @@
 
 ## 0. 五步总览（每步的机器入口一览）
 
+> **一条命令入口（ARCH-009）**：`node scripts/host-doctor.mjs` —— 自动检测**运行宿主**
+> （桌面 asar 会先抽取到可解析布局）→ 探针四类 diff → 契约套件 → 三态判定
+> （`compatible` / `needs-adaptation` / 不可判定）+ 适配清单。退出码 0/1/2 严格对应三态。
+> 它**不替代**门控（静态守卫不依赖宿主，BR-03），回答的是「用户正在跑的这一份宿主兼容吗」。
+> 五步表仍是完整流程；doctor = ①②③ 的自动化收口，④⑤ 仍需人工裁决与发布链。
+
 | 步 | 名称 | 机器入口（命令 / 脚本 / 套件） | 输出 / 判据 |
 |---|---|---|---|
-| ① | 检测 | `.github/workflows/host-radar.yml`（cron 周频，自动）；`node tests/host-contract.mjs` 靶子启动行（本地，跑测试即拦截）；宿主启动 stderr skip 警告形态（gate-block 用户侧线索） | 雷达 issue + probe 报告 artifact；靶子版本一致性告警；`dsh: skipping profile bundle "dsh-agent-router"` 文本 |
+| ① | 检测 | `node scripts/host-doctor.mjs`（一条命令，含运行宿主检测 + 抽取）；`.github/workflows/host-radar.yml`（cron 周频，自动）；`node tests/host-contract.mjs` 靶子启动行（本地，跑测试即拦截）；宿主启动 stderr skip 警告形态（gate-block 用户侧线索） | doctor 三态结论 + 适配清单；雷达 issue + probe 报告 artifact；靶子版本一致性告警；`dsh: skipping profile bundle "dsh-agent-router"` 文本 |
 | ② | diff 定性 | `node scripts/host-radar-probe.mjs --host-source <dir> [--baseline <id>] [--out <file>]`（四类 diff 报告，探测不门控）；`DSH_HOST_SOURCE=<dir> node tests/host-contract.mjs`；`node tests/host-version-snapshot.mjs` | 四类 diff JSON（锚 miss / 白名单增删 / schema 字段 / 包表版本）+ 契约套件红绿 |
 | ③ | 影响分级 | probe 报告 `summary` 计数 + 契约套件红绿 + Analyst 人工比对（模板先例 = `.governance/arch-005-host-diff-inventory.md`） | breaking / additive / neutral 分桶清单（+ 存续 / 待验证） |
 | ④ | 适配批 | 断点 → 先例批索引（装载门 = R1+A1 / codec = A2 / settings = A3 / 图片通道 = A4 / 看护登记 = R0+R3 / 协商态 = R2）；每批判别红演示 + 全量网 | 各批验收门形态（§4 表）；`node tests/run-all.mjs` 零回退 |
@@ -140,6 +146,12 @@ node scripts/host-radar-probe.mjs --host-source <npm 全局 @deepseek-ai scope �
   756 个，其中 `libreoffice-kit-win32-x64` 735 个；抽取子集 `dsh-session-log-export`
   含 12 个）；声明存在但磁盘缺件/大小不符 → 抽取器**非 0 退出**（P8：不产出残缺树）。
   头部 magic / 长度 / JSON 损坏与内部路径含 `..` 同样非 0。
+- **头部对齐填充（ARCH-009 实测校准）**：asar 头契约是 `payloadSize = 8 + jsonLen + pad`，
+  `pad` = 写入器对齐填充（0..7）。0.2.2-rc.1 实测 pad=0，**0.2.2-rc.5 实测 pad=3**
+  （`payloadSize=5,671,400` / `jsonLen=5,671,389`）。旧判据 `payloadSize === jsonLen + 8`
+  把 pad 恒 0 当契约 → rc.5 合法归档被判「头损坏」，第①步整条断链。现判据 = 区间
+  `pad ∈ [0,7]` + 填充区字节全零（区间拦长度篡改、零填充拦真实损坏）；新增 `pad=3`
+  正向用例与「声明填充但填充区非零」负向用例（`tests/host-distribution.mjs`）。
 - 抽取子集不包含 scope 外的 `cordis` / `schemastery` ⇒ 矩阵把这两项记为
   `package.absent`（建议改：补全抽取范围），**不是**版本漂移。
 

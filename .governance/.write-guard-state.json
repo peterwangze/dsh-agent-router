@@ -160,6 +160,9 @@
         "EVD-23": [
           "b663eeffb6c76744f95fb224e216cb17"
         ],
+        "EVD-24": [
+          "60a0a4054532ab2adfa7301fd111d18c"
+        ],
         "EVD-3": [
           "5ace990a6fe0eee4913603e01539d9b0"
         ],
@@ -631,7 +634,7 @@
           "5d3528f22e85ff475f708dcc5e89da50"
         ]
       },
-      "sha256": "e7e3eabfece51d5079551b1bc091c9a5ad5d9600e649da4dd864cb9b54ec4142"
+      "sha256": "0ba87f2b3efdfcd8536616383ea9cf4a4cfc48bc063cb6dbd420bf1b73125649"
     },
     "plan-tracker.md": {
       "rows": {
@@ -963,5 +966,5 @@
   },
   "schema_version": 1,
   "tool": "governance-write-guard/row-family-reconciliation",
-  "updated_at": "2026-11-09T10:25:54"
+  "updated_at": "2026-11-09T10:50:13"
 }

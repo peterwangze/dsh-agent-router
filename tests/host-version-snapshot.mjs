@@ -7,7 +7,7 @@
  * 复活已消亡包的注入死行）→ 本测试必红。
  *
  * 实测基线（ARCH-005 R0 起为**多基线档案**，见下方 HOST_BASELINE_REGISTRY；ARCH-007
- * 刷新至四档案）：
+ * 刷新至四档案，ARCH-010 追加 0.3.0 → 五档案）：
  * - 0.1.5（frozen）：dsh 0.1.5-rc.1 / dsh-* 0.1.5-rc.2 / cordis 4.0.2 / schemastery 3.18.2
  *   （2026-09-12 机核；仅作档案承载，低于声明范围下界，不参与声明面覆盖判据）
  * - 0.2.0（frozen）：dsh 与全部 dsh-* 0.2.0-rc.2 / cordis 4.0.5 / schemastery 3.18.5
@@ -86,14 +86,28 @@ const ROOT_DIR = join(dirname(fileURLToPath(import.meta.url)), '..')
 // 0.2.2（primary）：桌面宿主 `D:\app\dsh\resources\app.asar` 实读（2026-11-07）——
 //   FileVersion 0.2.2-rc.1，内部 331 个 @deepseek-ai 包全为 0.2.2-rc.1，
 //   cordis/schemastery 4.1.0 / 3.19.0；客户端包零 .d.ts（D3 另案）。
+//   ARCH-009（2026-11-19）追加同代实测构建 0.2.2-rc.5（app.asar 209,083,008 B /
+//   338 包 / 全系 0.2.2-rc.5 / cordis 4.1.0 / schemastery 3.19.0）——核验结论
+//   additive-only（形状锚零 miss、转发事件宿主 +1、credentials.describe +masked、
+//   包表 9 项同代推进）；`verified` 集合是运行面协商态 matched 的判据面。
+// 0.3.0（primary，ARCH-010，2026-12-15）：运行中桌面宿主 `cordis_inspect`
+//   Runtime.getVersion 实读 0.3.0-rc.2；`app.asar` 内 397 个 @deepseek-ai 包
+//   全系 0.3.0-rc.2，cordis/schemastery 4.2.0 / 3.20.0。**真实断代**（不是补丁
+//   推进）：`remote.session.modelCatalog` 移除 → `remote.models.catalog`
+//   （v0.2.3-alpha.3 升级指南「更新模型目录与默认模型调用」）；故新开档案而非
+//   追加 verified。0.2.2 随之降档 frozen。
 // 本档案 = 唯一事实源（ARCH-005 R3 起 tests/host-contract.mjs 亦经文本提取消费本注册表
 // ——无第二份版本常量，提取/选择失败即红；「双份常量机器锁定」纪律（F-J）随之退役为
 // 「单份常量 + 提取判据」）。
+// `verified`（ARCH-009）：该代际**已实测的 dsh-* 构建集合**（含代表构建 dshPackages）。
+// 同代际补丁级预发布推进实测兼容后追加一项即可（不必新开代际档案——新开代际会要求
+// 追加声明区间段，把「同代补丁」误升为「新代际」）。缺省 = 仅代表构建。
 const HOST_BASELINE_REGISTRY = Object.freeze([
-  { id: '0.1.5', status: 'frozen', dsh: '0.1.5-rc.1', dshPackages: '0.1.5-rc.2', cordis: '4.0.2', schemastery: '3.18.2' },
-  { id: '0.2.0', status: 'frozen', dsh: '0.2.0-rc.2', dshPackages: '0.2.0-rc.2', cordis: '4.0.5', schemastery: '3.18.5' },
-  { id: '0.2.1', status: 'frozen', dsh: '0.2.1-rc.2', dshPackages: '0.2.1-rc.2', cordis: '4.0.5', schemastery: '3.18.5' },
-  { id: '0.2.2', status: 'primary', dsh: '0.2.2-rc.1', dshPackages: '0.2.2-rc.1', cordis: '4.1.0', schemastery: '3.19.0' },
+  { id: '0.1.5', status: 'frozen', dsh: '0.1.5-rc.1', dshPackages: '0.1.5-rc.2', cordis: '4.0.2', schemastery: '3.18.2', verified: ['0.1.5-rc.2'] },
+  { id: '0.2.0', status: 'frozen', dsh: '0.2.0-rc.2', dshPackages: '0.2.0-rc.2', cordis: '4.0.5', schemastery: '3.18.5', verified: ['0.2.0-rc.2'] },
+  { id: '0.2.1', status: 'frozen', dsh: '0.2.1-rc.2', dshPackages: '0.2.1-rc.2', cordis: '4.0.5', schemastery: '3.18.5', verified: ['0.2.1-rc.2'] },
+  { id: '0.2.2', status: 'frozen', dsh: '0.2.2-rc.1', dshPackages: '0.2.2-rc.1', cordis: '4.1.0', schemastery: '3.19.0', verified: ['0.2.2-rc.1', '0.2.2-rc.5'] },
+  { id: '0.3.0', status: 'primary', dsh: '0.3.0-rc.2', dshPackages: '0.3.0-rc.2', cordis: '4.2.0', schemastery: '3.20.0', verified: ['0.3.0-rc.2'] },
 ])
 /** 主基线项（唯一 primary；档案完整性断言在下方 section 0 锁定）。 */
 const HOST_BASELINE = Object.freeze(HOST_BASELINE_REGISTRY.find((entry) => entry.status === 'primary'))
@@ -116,7 +130,7 @@ const SELECTED_BASELINE = DSH_BASELINE_RAW === ''
  * `dsh-*` peer 逐字相同。三个区间 = 三个支持代际（0.2.0 / 0.2.1 / 0.2.2）；
  * 0.1.5 档案低于声明下界，不入范围。成因/维护规则见 §0 的结构断言注释。
  */
-const DECLARED_DSH_RANGE = '>=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.1 <0.2.2-0 || >=0.2.2-rc.1 <0.2.3-0'
+const DECLARED_DSH_RANGE = '>=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.1 <0.2.2-0 || >=0.2.2-rc.1 <0.2.3-0 || >=0.3.0-rc.1 <0.4.0-0'
 
 /** 声明范围下界（= 首个被声明支持的代际的 dshPackages；新增代际不得低于此值）。 */
 const DECLARED_RANGE_FLOOR = '0.2.0-rc.2'
@@ -335,6 +349,15 @@ check(`registry has exactly one primary entry (got ${HOST_BASELINE_REGISTRY.filt
 check('registry ids are unique', new Set(HOST_BASELINE_REGISTRY.map((entry) => entry.id)).size === HOST_BASELINE_REGISTRY.length)
 check('registry statuses are only frozen/primary', HOST_BASELINE_REGISTRY.every((entry) => entry.status === 'frozen' || entry.status === 'primary'))
 check('registry entry fields complete (dsh/dshPackages/cordis/schemastery)', HOST_BASELINE_REGISTRY.every((entry) => [entry.dsh, entry.dshPackages, entry.cordis, entry.schemastery].every((value) => typeof value === 'string' && /^\d+\.\d+\.\d+(-rc\.\d+)?$/.test(value))))
+// ARCH-009：`verified` = 该代际已实测的 dsh-* 构建集合（运行面协商态 matched 的判据面）。
+// 三条形态锁：非空数组 / 逐项合法 semver / 必含代表构建 dshPackages（否则代表构建自己
+// 反而不 matched——档案自相矛盾）。缺字段 = 旧档案形态，按「仅代表构建」兼容，不判红。
+check('registry entry verified builds well-formed (non-empty semver string[] incl. dshPackages, no duplicates)',
+  HOST_BASELINE_REGISTRY.every((entry) => Array.isArray(entry.verified)
+    && entry.verified.length > 0
+    && entry.verified.every((value) => typeof value === 'string' && /^\d+\.\d+\.\d+(-rc\.\d+)?$/.test(value))
+    && entry.verified.includes(entry.dshPackages)
+    && new Set(entry.verified).size === entry.verified.length))
 /**
  * package.json 声明面对应的档案项（ARCH-007 重写）：
  * - 8 peerDeps + 3 dsh deps 的声明范围 MUST 收敛到**同一个**范围（分裂即红），
@@ -352,6 +375,17 @@ check('registry entry fields complete (dsh/dshPackages/cordis/schemastery)', HOS
  * **不满足**；宿主的装载门（includePrerelease: true）却放行——单区间等于原样
  * 复现 D5。**维护规则：每登记一个新宿主代际，必须追加一个同代际区间**
  * `>=<gen>-rc.1 <next-minor>-0`；§0 的结构断言与正反覆盖断言会同时变红兜底。
+ *
+ * 上界哨兵的分代策略（ARCH-010 起，勿简化成统一公式）：
+ * - **frozen（历史代际）** 用 `<M.m.(p+1)-0`（下一 patch）——历史线不再演进，收紧无成本，
+ *   且能挡住「把未实测的同线补丁误当已支持」；
+ * - **primary（当前主基线）** 用 `<M.(m+1).0-0`（下一 minor）——宿主装载门以
+ *   includePrerelease: true 判定，故该段接纳同 minor 的**所有后续补丁与预发布**
+ *   （0.3.1-rc.1 等），升级不再每次都拒载；跨 minor（0.4.0-0 起）仍拒载。
+ *   代价（如实披露）：同 minor 内未实测的构建也会装载 ⇒ 由运行面协商三态
+ *   （compatible-unknown 黄徽章）+ `scripts/host-doctor.mjs` + 契约候选符号组兜底，
+ *   不再靠「拒载」当唯一防线。0.3.0-rc.2 在 stock 语义下同样满足（已实测构建必须
+ *   双语义可准入——见 §0b verified 断言）。
  */
 const declaredRangeValues = [
   ...PEER_DEP_NAMES.map((name) => pkg.peerDependencies?.[name]),
@@ -387,9 +421,18 @@ for (const entry of supportedBaselineEntries) {
 }
 check(`stock satisfies: every peer/runtime declared range (${commonDeclaredRange ?? '<split/absent>'}) admits ALL supported baselines under stock semantics (no includePrerelease crutch)`,
   supportedBaselineEntries.length > 0 && supportedBaselineEntries.every((entry) => satisfiesDeclaredRange(commonDeclaredRange, entry.dsh)))
+// ARCH-009：`verified` 里的每个实测构建都必须落在声明范围内——登记了实测却不在声明面
+// 覆盖内 = 自相矛盾（用户装得上但 npm/市场判不兼容，或反之）。
+const verifiedOutOfRange = supportedBaselineEntries.flatMap((entry) => entry.verified
+  .filter((version) => !satisfiesDeclaredRange(commonDeclaredRange, version))
+  .map((version) => `${entry.id}:${version}`))
+check(`stock satisfies: every verified build of every supported baseline ∈ declared union (offenders=${JSON.stringify(verifiedOutOfRange)})`,
+  verifiedOutOfRange.length === 0)
 
 // ── 0c. 负例：范围外的代际/版本必须拒绝（防范围被放宽成"什么都满足"）───────
-for (const version of ['0.2.3-0', '0.2.3', '0.3.0', '0.1.5-rc.2', '0.2.1-alpha.5']) {
+// ARCH-010：0.3 代升 primary 后其段上界推到下一 minor ⇒ 0.3.0 由「负例」转「正例」；
+// 跨 minor（0.4.0 起）成为新的负例面。frozen 段仍按下一 patch 封闭（0.2.3 仍拒）。
+for (const version of ['0.2.3-0', '0.2.3', '0.4.0-0', '0.4.0-rc.1', '0.4.0', '0.1.5-rc.2', '0.2.1-alpha.5']) {
   check(`stock satisfies: out-of-scope ${version} is NOT in the declared union`, satisfiesDeclaredRange(DECLARED_DSH_RANGE, version) === false)
 }
 
@@ -398,9 +441,10 @@ const declaredSegments = parseDeclaredSegments(DECLARED_DSH_RANGE)
 const expectedDeclaredSegments = supportedBaselineEntries.map((entry, index) => {
   const [major, minor, patch] = entry.id.split('.').map(Number)
   const lower = index === 0 ? DECLARED_RANGE_FLOOR : `${entry.id}-rc.1`
-  // 上界哨兵 = 同代际下一 patch 的开区间（`<0.2.1-0`）：该元组带预发布比较器，
-  // stock 语义下只为该代际的 `-rc.x` 开门，不替下一代际放行（见 §0 起因注释）。
-  return `>=${lower} <${major}.${minor}.${patch + 1}-0`
+  // 上界哨兵（分代策略见 §0 注释）：frozen = 下一 patch 开区间（`<0.2.1-0`），
+  // primary = 下一 minor 开区间（`<0.4.0-0`，接纳同 minor 的后续补丁/预发布）。
+  const upper = entry.status === 'primary' ? `${major}.${minor + 1}.0-0` : `${major}.${minor}.${patch + 1}-0`
+  return `>=${lower} <${upper}`
 })
 check(`declared range has exactly one segment per supported registry generation (segments=${declaredSegments.length}, supported=${supportedBaselineEntries.length}; appending a new generation without a same-generation segment goes red)`,
   supportedBaselineEntries.length > 0 && declaredSegments.length === supportedBaselineEntries.length)
@@ -409,6 +453,13 @@ check(`declared segments are derived 1:1 from supported generations (expected: $
   && expectedDeclaredSegments.every((expected, index) => declaredSegments[index] !== null && formatSegment(declaredSegments[index]) === expected))
 check(`each supported baseline's dshPackages is admitted by its own generation segment (no cross-generation leakage)`,
   supportedBaselineEntries.every((entry, index) => segmentSatisfies(declaredSegments[index], entry.dshPackages)))
+// ARCH-009：同代际的**每个实测构建**都必须由该代际自己的区间段接纳（防「把 rc.5 登记到
+// 别的代际」这类错位——段与档案项按序 1:1，错位即跨代泄漏）。
+const verifiedCrossGeneration = supportedBaselineEntries.flatMap((entry, index) => entry.verified
+  .filter((version) => !segmentSatisfies(declaredSegments[index], version))
+  .map((version) => `${entry.id}:${version}`))
+check(`each verified build is admitted by its own generation segment (offenders=${JSON.stringify(verifiedCrossGeneration)})`,
+  verifiedCrossGeneration.length === 0)
 
 // F-3（R0 审查承接）：注册表零 primary 项时 HOST_BASELINE 为 undefined——其后
 // section 4 的 HOST_BASELINE.cordis 等派生读数会 TypeError 崩栈、截断全部后续断言
@@ -538,7 +589,8 @@ check('README points authoritative guard to tests/host-version-snapshot.mjs', re
 //      **逐项**比对：每个档案项恰一行、四值逐格相等、状态格与档案一致、行数无多余；
 //      另加「恰一 primary 行（含 primary（当前）字样）」。期望值单源取注册表（无第二份
 //      版本字面量）。解析失配（小节缺失 / 无版本行）= 红（fail-closed）。
-//      表格列为：| 基线 | 状态 | dsh CLI | 全系 dsh-* | cordis | schemastery | 实测时点 |
+//      表格列为：| 基线 | 状态 | dsh CLI | 全系 dsh-* | cordis | schemastery | 实测时点 | 已实测构建（verified） |
+//      （ARCH-009 追加末列——**必须追加在末尾**：本组按列位 2/3/4/5 逐格比对，插在中间会整体错位）
 console.log('README baseline registry table (row-level, ARCH-007):')
 const compatSection = (readme.match(/### 宿主兼容性（实测基线）([\s\S]*?)(?=\n## )/) ?? [null, ''])[1]
 const compatRows = compatSection.split(/\r?\n/)
@@ -557,6 +609,10 @@ for (const entry of HOST_BASELINE_REGISTRY) {
     && row[3] === '`' + entry.dshPackages + '`'
     && row[4] === '`' + entry.cordis + '`'
     && row[5] === '`' + entry.schemastery + '`')
+  // ARCH-009：末列（列位 7）逐项列出该代际已实测构建——登记了 verified 却漏写 README
+  // = 用户可见的支持面与机器判据面分叉（P5：同一事实两个投影）。
+  check(`README §5: row ${entry.id} verified-builds cell lists every verified build (${entry.verified.join(' / ')})`,
+    row !== null && entry.verified.every((version) => (row[7] ?? '').includes(version)))
 }
 const readmePrimaryRows = compatRows.filter((cells) => (cells[1] ?? '').includes('primary'))
 check(`README §5: exactly one primary baseline row (got ${readmePrimaryRows.length}; 0 = missing row, >1 = duplicate — FIX-053)`, readmePrimaryRows.length === 1)

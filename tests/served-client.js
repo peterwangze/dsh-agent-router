@@ -5377,7 +5377,8 @@ window.__ModuleLoader__.load({
     // | 本包消费面（旧信封）              | 宿主新面（typert remote）          |
     // | api.llm.providers({})            | remote.llm.listProviders() +        |
     // |                                   |   listConfigurableProviders() 连接  |
-    // | api.llm.models({})               | remote.session.modelCatalog()       |
+    // | api.llm.models({})               | remote.models.catalog()（0.3.0+）/  |
+    // |                                   | remote.session.modelCatalog()（≤0.2.2，能力候选绑定）|
     // | api.llm.discoverModels(p)        | remote.llm.discoverModels(p.settingsNs, {provider,baseURL,api,apiKey}) |
     // | api.settings.describe({})        | remote.settings.describe()           |
     // | api.settings.mutate({ns,ops})    | remote.settings.mutate(ns, ops)      |
@@ -5606,13 +5607,56 @@ window.__ModuleLoader__.load({
 
     /** 客户端 remote.* 五命名空间方法形状契约——lib/host-abi/client-remotes.js
      *  CLIENT_REMOTE_FACES 的浏览器镜像（B2 随 createClientRemotes 一并镜像；
-     *  行为 parity 由 tests/host-abi-health.mjs §7 判别锁定，漂移即红）。 */
+     *  行为 parity 由 tests/host-abi-health.mjs §7 判别锁定，漂移即红）。
+     *  ARCH-010：modelCatalog 不再属 session 面必需方法（0.3.0 迁 models.catalog）——
+     *  能力面由下方 CLIENT_REMOTE_CAPABILITIES 独立登记。 */
     const CLIENT_REMOTE_FACES = {
       llm: ['listProviders', 'listConfigurableProviders', 'discoverModels'],
       settings: ['describe', 'mutate'],
       credentials: ['describe', 'set', 'unset'],
       agentPresets: ['list'],
-      session: ['modelCatalog', 'selectModel'],
+      session: ['selectModel'],
+    }
+
+    /** 宿主能力绑定表——lib/host-abi/client-remotes.js CLIENT_REMOTE_CAPABILITIES
+     *  的浏览器镜像（ARCH-010 轴②：能力与落点解耦；首个可用候选胜）。
+     *  值级 parity 由 tests/host-contract.mjs S1c 判别锁定（漂移即红）。 */
+    const CLIENT_REMOTE_CAPABILITIES = {
+      modelCatalog: [
+        { face: 'models', method: 'catalog', since: '0.3.0' },
+        { face: 'session', method: 'modelCatalog', since: '0.1.5', until: '0.2.2' },
+      ],
+    }
+
+    /** 能力绑定解析（resolveRemoteBinding 镜像）：候选序首个「面在且方法为函数」者胜；
+     *  tried 逐项记录未命中原因（missing / shape），供降级信封与健康徽章如实上报。 */
+    function resolveRemoteBinding(ctx, capability) {
+      const candidates = Array.isArray(CLIENT_REMOTE_CAPABILITIES[capability]) ? CLIENT_REMOTE_CAPABILITIES[capability] : []
+      const tried = []
+      for (const candidate of candidates) {
+        let ref
+        try {
+          const viaGet = ctx && typeof ctx.get === 'function' ? ctx.get(`remote.${candidate.face}`) : undefined
+          ref = viaGet !== undefined ? viaGet : (ctx && ctx.remote ? ctx.remote[candidate.face] : undefined)
+        } catch { ref = undefined }
+        if (!ref || typeof ref !== 'object') {
+          tried.push(`${candidate.face}:missing`)
+          continue
+        }
+        if (typeof ref[candidate.method] !== 'function') {
+          tried.push(`${candidate.face}.${candidate.method}:shape`)
+          continue
+        }
+        return { capability, face: candidate.face, method: candidate.method, ref, tried }
+      }
+      return { capability, face: null, method: null, ref: null, tried }
+    }
+
+    /** 能力面健康探测（probeRemoteCapability 镜像）：name = 能力名，detail = 绑定落点。 */
+    function probeRemoteCapability(ctx, capability) {
+      const binding = resolveRemoteBinding(ctx, capability)
+      if (binding.ref !== null) return { name: capability, state: 'ok', detail: `${binding.face}.${binding.method}` }
+      return { name: capability, state: 'missing', detail: `host-capability-missing: ${binding.tried.join(',') || '(未登记候选)'}` }
     }
 
     /** 单面能力探测（§4.3 域 1，probeRemoteFace 镜像）：存在性（ctx.get 优先 +
@@ -5632,9 +5676,13 @@ window.__ModuleLoader__.load({
       return { name, state: 'ok' }
     }
 
-    /** 客户端宿主面健康快照（clientRemotesHealth 镜像）：五命名空间逐面探测。 */
+    /** 客户端宿主面健康快照（clientRemotesHealth 镜像）：五命名空间逐面探测 +
+     *  能力面（CLIENT_REMOTE_CAPABILITIES 逐项——ARCH-010）。 */
     function clientRemotesHealth(ctx) {
-      return Object.keys(CLIENT_REMOTE_FACES).map((name) => probeRemoteFace(ctx, name))
+      return [
+        ...Object.keys(CLIENT_REMOTE_FACES).map((name) => probeRemoteFace(ctx, name)),
+        ...Object.keys(CLIENT_REMOTE_CAPABILITIES).map((name) => probeRemoteCapability(ctx, name)),
+      ]
     }
 
     /** ARCH-004 B2（§4.3 域 1 唯一入口）createClientRemotes——FIX-028 旧
@@ -5705,11 +5753,16 @@ window.__ModuleLoader__.load({
               if (!declared.ok) return failureOf(declared.error)
               return okValue({ providers: joinProviderDirectoryHost(registered.value, declared.value) })
             }),
-            models: guard('remote.session', async () => {
-              const session = sessionFace()
-              const bad = resolveFace('session', session, ['modelCatalog'])
-              if (bad) return bad
-              const response = await session.modelCatalog()
+            // ARCH-010：模型目录按**能力**取（候选绑定表），不写死命名空间——
+            // 0.3.0 = models.catalog / 0.2.x = session.modelCatalog，同一消费面。
+            models: guard('remote.modelCatalog', async () => {
+              const binding = resolveRemoteBinding(ctx, 'modelCatalog')
+              if (binding.ref === null) {
+                return degradedEnvelope('remote.modelCatalog', HOST_FACE_ERROR_CODES.missing,
+                  `dsh-agent-router: 宿主模型目录能力不可用——候选落点 ${binding.tried.join(' / ') || '(未登记)'} 均未命中`,
+                  binding.tried.join(','))
+              }
+              const response = await binding.ref[binding.method]()
               if (!response.ok) return failureOf(response.error)
               const catalog = response.value ?? {}
               return okValue({ groups: Array.isArray(catalog.groups) ? catalog.groups : [], failures: Array.isArray(catalog.failures) ? catalog.failures : [] })
@@ -6092,6 +6145,11 @@ window.__ModuleLoader__.load({
     // 时仅消费 apply/inject；tests/host-abi-health.mjs §7 经本导出与权威单点
     // lib/host-abi/client-remotes.js 做行为 parity 断言——镜像漂移即红）。
     exports.createClientRemotes = createClientRemotes
+    // ARCH-010 判别测试钩子：能力绑定表与解析函数直驱（宿主运行时仅消费
+    // apply/inject；tests/host-contract.mjs S1c 经本导出与权威单点做值级 parity，
+    // tests/host-abi-health.mjs §7 经本导出做两代宿主（0.2.x / 0.3.x）绑定行为断言）。
+    exports.CLIENT_REMOTE_CAPABILITIES = CLIENT_REMOTE_CAPABILITIES
+    exports.resolveRemoteBinding = resolveRemoteBinding
     // ARCH-004 B5 判别测试钩子：events 域浏览器镜像（转发白名单 + 共享订阅）
     // 与 HostHealthCard 渲染面直驱（宿主运行时仅消费 apply/inject；tests/
     // host-abi-health.mjs §9e/§9g 经本导出与权威单点做值/行为 parity 断言——

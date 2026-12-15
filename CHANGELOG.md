@@ -3,6 +3,89 @@
 > dsh-agent-router 的版本变更记录。格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/)，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 > 内部注解（提交号 / EV 编号）供追溯，用户可忽略。
 
+## v0.9.0 — 2026-12-15
+
+### 摘要
+
+**宿主 0.3.0 兼容修复 + 依赖边界四轴收口（MINOR，ARCH-010）**。一句话：升级到 `0.3.0-rc.2` 后插件被宿主装载门**整层拒载**（`engines.dsh` 只声明到 `<0.2.3-0`），修好门之后 0.3.0 还断了一处客户端远程面——模型目录从 `remote.session.modelCatalog()` 迁到 `remote.models.catalog()`。服务端 36 条宿主依赖逐条实读**全部在位**，无契约断裂。本版把「宿主落点变化」从散落在调用点的面名，收敛为两张**能力候选表**（远程能力绑定 + wire schema 符号组），并把「同一能力换落点」的判据做成可内省、可诊断、可在本地造两代形状的边界。
+
+### 变更
+
+- **ARCH-010 D1｜装载门声明面续代（P0，整层拒载）**
+  - `engines.dsh` 与 11 项 `@deepseek-ai/dsh*` peer 追加第四段 `>=0.3.0-rc.1 <0.4.0-0`；`HOST_BASELINE_REGISTRY` 登记 `0.3.0`（`dsh 0.3.0-rc.2` / cordis `4.2.0` / schemastery `3.20.0`，`verified: ['0.3.0-rc.2']`），`0.2.2` 降档 frozen。
+  - **上界哨兵分代策略**：frozen 代际封闭到下一 patch（`<M.m.(p+1)-0`），primary 代际开放到**下一 minor**（`<M.(m+1).0-0`）。宿主同 minor 的后续补丁/预发布不再因声明面整层拒载；跨 minor 仍是硬边界。快照测试按档案项 `status` 推导上下界并逐段断言（`0.3.0` 转正例、`0.4.0*` 三类负例）。
+- **ARCH-010 D2｜模型目录远程面落点迁移（P1，能力面）**
+  - 0.3.0 `remote.session` 移除 5 个方法（`modelCatalog` / `initializeDefaultModel` / `canOpenWorkspacePath` / `openWorkspacePath` / `workspacePathApplications`），模型目录迁到新命名空间 `remote.models.catalog()`。
+  - 新增 `CLIENT_REMOTE_CAPABILITIES`（能力 → 候选落点表：`modelCatalog` → `models.catalog`（0.3.0+） / `session.modelCatalog`（≤0.2.2））+ `resolveRemoteBinding`（候选序首个可用者胜，`tried` 记录每个候选的失败形态）+ `probeRemoteCapability`（健康面按**能力名**报告，`detail` = 实际绑定落点）。`api.llm.models` 改经绑定解析；双落点皆缺时返回 `host-face-missing` 信封并在消息里列出候选失败清单，**不再静默返回空目录**。
+  - `remote.models` **不写入** 静态 `inject`/`FIBER_INJECT`（0.2.x 无该命名空间，静态声明即装载期缺面）——只用 `ctx.get` 机会式解析（宿主注入门控下 `remote` 命名空间已声明，子服务可直接解析）。
+  - 浏览器包 `lib/client.js` 与 `tests/served-client.js` 同源镜像（逐字节一致守卫在案）。
+- **ARCH-010 D3｜wire schema 符号候选组（P1，两代判据同码）**
+  - 新增 `resolveWireSchemaFace(source, face, spec)`：面 → 候选符号组（`models_catalog_result` / `session_modelCatalog_result`），全 miss 返回 `block: null` + `tried`，不在调用点重复实现。
+  - 契约套件 S7 与雷达探针改走该单点；合成树夹具改当前宿主形态（`models_catalog_result`），真树交叉核验新增 0.3.0 树。
+  - 雷达「高代冻结靶子早于镜像事件 since」判据随 `0.2.2` 降档 frozen 改按条件筛选（取「存在晚于它的镜像事件」的最高冻结项），不再硬编码 0.2.1。
+- **ARCH-010 D4｜`subagents` 委派能力判别（既有缺陷，成因修正）**
+  - 审计实证：`0.2.2-rc.5` 与 `0.3.0-rc.2` 的 `subagents` 服务面都**只有** `startActivation(spec)`，**没有** `start(backend, spec)`——agent 类型路由在两代宿主都不可用（非本次升级引入）。
+  - 新增 `subagentSpawnApiOf`（`start` / `activation-only` / `none` 三态）；agent 委派在非 `start` 时给出**精确成因**（点名缺的 API 与真实可用面）并上行 `capability-missing` 诊断，不再用「subagent 服务不可用」掩盖方法缺失。功能按宿主激活模型重写另立 ARCH-011。
+- **ARCH-010 轴④｜两代形状可本地调测**
+  - 各套件新增 0.3.0 形状臂：能力绑定首选/兜底/双缺三态、镜像 parity、浏览器包 0.3.0 渲染路径、wire schema 解析单点 6 例；`DSH_HOST_SOURCE` 双代际跑契约（0.3.0 树 175 断言 / 0.2.2-rc.5 树 162 断言）。
+
+### 验证
+
+- `node tests/run-all.mjs` = **ALL 27 SUITES + 4 RUNNER MODULES PASSED**（`#SKIP 8` 全为既有环境性 skip）。
+- `tests/host-version-snapshot.mjs` 111 / `host-contract.mjs` 175（0.3.0 树）+ 162（0.2.2-rc.5 树）/ `host-abi-health.mjs` 257 / `host-wire-schema.mjs` 35 / `host-radar.mjs` 66 / `routing-paths.mjs` 120 assertions 全绿。
+- `node scripts/host-doctor.mjs`（运行宿主 asar 抽取树）= **compatible**：必须改 0、建议改 4（整树无 `.d.ts` 的类型锚不可验 + additive 增量）、契约 exit 0。
+- 真机：运行宿主 `cordis_inspect` = `0.3.0-rc.2`；`plugin_manager` 重挂 bundle 后 `route_agent` 工具在位（宿主半装载），设置页与健康徽章渲染见本批验收记录。
+
+### 破坏性变更
+
+- 无公开 API / 用户配置项 / 存储格式变更。声明面**放宽**（同 minor 新构建可装载，协商态为 `compatible-unknown` 黄态）；`subagents` 委派失败文案变更（更精确，agent 类型功能本身仍不可用，见 ARCH-011）。
+
+## v0.8.3 — 2026-11-19
+
+### 摘要
+
+**宿主 0.2.2-rc.5 兼容性核验 + 兼容性设计四轴优化（PATCH，ARCH-009）**。核心结论一句话：运行宿主 `0.2.2-rc.5` 对插件**无破坏性变更**（additive-only）——本批暴露的 7 个红灯**全部是插件自身判据层的缺陷**，不是宿主契约断裂。三处判据缺陷各有实证：① 桌面 asar 抽取器把「头部对齐填充恒为 0」当契约（rc.5 实测 pad=3）→ 升级 SOP 第①步直接断链；② 契约套件与雷达探针各有一份手抄的 wire schema 定位实现，均按「行内含 `<符号>$schema = `」匹配 → rc.5 的 `client.js` 被压缩为 3 行且赋值号前无空格，6 面全部解析为空块（假红），而两代树逐面实读字段集**逐字相同**；③ 门控靶子候选序**不含运行宿主** → 桌面用户跑门控时靶子落到机器上恰好存在的旧树（本机实测 0.2.1-rc.2 vs 运行 0.2.2-rc.5），门控全绿而与运行宿主无关（假绿）。本版按四轴收口：判据去排版依赖、算法单点化、运行宿主进候选序 + 显式披露、新增一条命令核验入口 `host-doctor`。无公开 API / 用户配置 / 存储格式变更。
+
+### 变更
+
+- **ARCH-009 D1｜asar 抽取器头部契约去过度拟合（P1，阻断升级第①步）**
+  - 根因：判据 `payloadSize === jsonLen + 8` 把「写入器对齐填充恒为 0」当契约。真实契约 = `payloadSize = 8 + jsonLen + pad`（pad 0..7）；rc.5 实测 `jsonLen=5,671,389` / `payloadSize=5,671,400` ⇒ pad=3，合法归档被判「头损坏」。
+  - 修复（`scripts/host-asar-extract.mjs`）：判据改「区间 `pad ∈ [0,7]` + 填充区字节全零」——区间拦长度篡改（`-1` 即越界），零填充拦真实损坏。新增 `pad=3` 正向用例 + 「声明填充但填充区非零」负向用例（`tests/host-distribution.mjs`，27 断言）。
+- **ARCH-009 D2/D5｜wire schema 读取单点化 + 三向判定（P1，6 面假红）**
+  - 根因：契约套件 S7 7b 与 `scripts/host-radar-probe.mjs` schema 维各有一份手抄实现，判据都是「行内含 `<符号>$schema = `」——依赖宿主构建产物的**排版**。rc.5 的 `dsh-api-remotes/lib/client.js` 被压缩为 3 行且赋值号前无空格（`const _deepseek_ai_dsh_llm_llm_listProviders_result$schema=()=>…`），6 面全部解析为空块 → 契约套件 6 条假红 + 探针 6 面误报「必须改」。
+  - 新增 `lib/host-abi/wire-schema.js`（纯函数域，零宿主 import）：`resolveWireSchemaBlock`（符号**后缀** + 可选空白 + `=`——后缀由方法名派生 = 稳定契约；包路径前缀与排版 = 构建内部细节）、`topLevelFieldsOf`（顶层字段面；字符串按任意深度整体跳过，含 `\"` 转义）、`classifyWireSchemaFields`（三向判定）。
+  - 判据语义调整（消费面契约）：白名单字段**全部在场**为绿（收缩即红），宿主新增字段为 additive + 可见 note（与 7a 转发事件「镜像 ⊆ 宿主 + 打印增量」同构）。旧 `deepEqual(fields, expected)` 对 additive 变更恒红（ARCH-006 已为此扩张过一次白名单）。实测 rc.5 唯一差异 = `credentials.describe` 新增 `masked`（插件 `frozen.consumed` 仅 `configured`，消费面零影响）。
+- **ARCH-009 D3｜运行宿主进靶子候选序 + 假绿披露（P1）**
+  - 新增 `lib/host-abi/live-host.js`：`resolveLiveHost`（`DSH_INSTALL_DIR` → directory / asar / unknown 三态；asar 不猜版本）/ `describeLiveHost`。
+  - `tests/host-contract.mjs`：运行宿主进入靶子候选序（仅次于显式 `DSH_HOST_SOURCE`/`DSH_HOST_PACKAGES`，可读时优先于 npm 全局树）；启动行打印运行宿主；运行宿主为 asar（不可遍历）且未显式给靶子时**显式 note**「靶子 ≠ 运行宿主」+ 点名 `node scripts/host-doctor.mjs`（P8：不静默降级）。
+- **ARCH-009 D4｜探针与契约套件事件分桶语义对齐（P2）**
+  - 同一份树两权威给出相反结论：探针把「宿主新增事件」判必须改、「宿主除名」判建议改；契约套件 7a 恰好相反（除名即红、新增只 note）。按**消费面风险**统一：宿主新增 = additive → 建议改；宿主除名 = 镜像死项（若插件订阅则静默失效）→ 必须改。探针 `policy` 串同步声明同语义。
+- **ARCH-009 轴④｜一条命令核验运行宿主（新增 `scripts/host-doctor.mjs`）**
+  - 检测 → 抽取（桌面 asar 抽到 `<out>/node_modules/@deepseek-ai` **可解析布局**，宿主包传递依赖可解析；按归档 `size+mtime` 指纹复用，`--refresh` 强制重抽）→ 探针 `--matrix` → 契约套件 → 三态判定 + 适配清单。
+  - 退出码三态严格分离：`0` = 兼容（契约绿 + 探针零必须改）/ `1` = 需适配 / `2` = 不可判定（检测/抽取/工具自身故障，**不是**兼容性结论）。
+  - 包清单从归档头实读（`--list`）并只排除体积巨大的二进制套件——不维护手写包表（手写表会随宿主演进腐烂：v4 迁移链 `v3-to-v4 → v2-to-v3 → v1-to-v2 → …` 缺一环，S8/S8b 运行时导入面就退化成 skip）。
+- **ARCH-009｜同代际实测构建登记（`verified` 集合，运行面协商态判据面）**
+  - `HOST_BASELINE_REGISTRY`（`lib/host-abi/version.js` + `tests/host-version-snapshot.mjs` 权威源）新增 `verified` 字段 = 该代际**已实测的 `dsh-*` 构建集合**（含代表构建 `dshPackages`）；0.2.2 代登记 `['0.2.2-rc.1', '0.2.2-rc.5']`。
+  - `baselineEntryOf` / `hostCapabilityProfile` 改按集合判定：同代际补丁级预发布推进实测后**只需追加一项**，不必新开代际档案（新开代际会要求追加声明区间段，把「同代补丁」误升为「新代际」）。未列入集合的同代构建仍为 `compatible-unknown`（**不按 `major.minor` 放行**——同代补丁也可能断契约，本批 `0.2.2-rc.5` 正是「同代但判据层被打穿」的样本）。缺省字段 = 仅代表构建（旧档案形态向后兼容）。
+  - 一致性判据同步：`tests/host-contract.mjs` 版本一致性告警与 `scripts/host-radar-probe.mjs` 包表 `package.version` 桶改按 `verified` 集合比对（rc.5 靶子不再误报「非基线副本」/9 项代差）；`dsh` CLI 包取 `dsh` ∪ `verified`（0.1.5 代 CLI 与包版本本就不同）。
+  - 守卫：快照测试新增 3 条形态/覆盖断言（`verified` 非空合法 semver 且含代表构建、每个实测构建 ∈ 声明并集、每个实测构建由**本代际**区间段接纳——防跨代错位）+ README 矩阵末列逐项比对；`host-abi-health` §R2-a 双表锁解析器支持数组字段，并新增 4 条判别断言（非代表构建 → matched / 集合外同代构建 → compatible-unknown / `verifiedBuildsOf` 旧形态回落 / 空档案 → 空集）。
+- **ARCH-009｜S8/S8b 传递依赖不可解析的精确判据（测试面）**
+  - 抽取树是扁平 scope 目录（无 `node_modules` 层级）且只含 `@deepseek-ai/*` ⇒ 传递依赖与第三方依赖天然不可解析。判据精确到三支：缺的包在 scope 内且**树内存在** = 布局所致（可见 skip）/ 缺的包是**第三方** = 取证范围所致（可见 skip）/ 缺的包在 scope 内且**树内不存在** = 宿主真删除（红）。禁按错误文本一刀切 skip。
+
+### 破坏性变更
+
+- 无（无公开 API / 用户配置项 / 存储格式变更；新增件均为内部判据模块与开发工具，`package.json` `files` 白名单未扩到 `scripts/`）。
+
+### 验证
+
+- `node tests/run-all.mjs` → **ALL 27 SUITES + 4 RUNNER MODULES PASSED (48.2s) #SKIP 6**（新增 2 套件：`host-wire-schema.mjs` 27 断言 / `host-doctor.mjs` 21 断言）。
+- 同代实测构建登记：`tests/host-version-snapshot.mjs` **104 断言**全绿（新增 4 条：`verified` 形态、声明并集覆盖、代际段接纳、README 末列）；`tests/host-abi-health.mjs` **247 断言**全绿（新增 4 条判别）；`hostCapabilityProfile({versions:{llm/tools/typertProtocol:'0.2.2-rc.5'}, faces: 全绿})` → `matched`（baselineId `0.2.2`），`0.2.2-rc.999` → `compatible-unknown`。
+- `DSH_HOST_SOURCE=.inspect-host/host-asar-0.2.2-rc.5 node tests/host-contract.mjs` → **156 passed / 0 failed / 9 skipped**（修复前 **7 FAIL**：6 面 schema 假红 + 1 面抽取布局误判）。
+- 零回退：默认靶（npm-global 0.2.1-rc.2）**169 passed / 3 skipped**；`DSH_HOST_SOURCE=.inspect-host/npm-0.2.2-rc.1/...` **169 passed / 3 skipped**；`DSH_BASELINE=0.2.0` **154 passed / 7 skipped**。
+- `node scripts/host-doctor.mjs` → **compatible**（运行宿主 0.2.2-rc.5；必须改 0 / 建议改 13 / 无需改 2）。
+- `node scripts/host-doctor.mjs --host-source .inspect-host/npm-0.2.2-rc.1/node_modules/@deepseek-ai` → **compatible**（必须改 0 / 建议改 0 / 无需改 7）。
+- 分析文档：`.governance/arch-009-compatibility-analysis.md`（四轴差距分析 + 缺陷清单 + 残余风险）。
+
 ## v0.8.2 — 2026-11-09
 
 ### 摘要

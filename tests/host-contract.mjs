@@ -133,11 +133,13 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { createWrapAdapter } from '../lib/wrapper.js'
 import { createOauthAdapter } from '../lib/oauth-llm.js'
 import { RouterService } from '../lib/service.js'
-import { CLIENT_REMOTE_FACES, createClientRemotes } from '../lib/host-abi/client-remotes.js'
+import { CLIENT_REMOTE_CAPABILITIES, CLIENT_REMOTE_FACES, createClientRemotes, probeRemoteCapability, resolveRemoteBinding } from '../lib/host-abi/client-remotes.js'
 import { CTX_SERVICES, ctxServiceFaceProbes } from '../lib/host-abi/ctx-services.js'
 import { FORWARDED_EVENT_ALLOWLIST, isForwardedEvent, MANAGED_EVENTS } from '../lib/host-abi/events.js'
 import { CLIENT_PACKAGE_INJECT, FIBER_INJECT } from '../lib/host-abi/inject-manifest.js'
 import { detectHostDistribution, isTypeDeclarationFile, typeAnchorsUnavailable } from '../lib/host-abi/distribution.js'
+import { classifyWireSchemaFields, resolveWireSchemaBlock, resolveWireSchemaFace, topLevelFieldsOf } from '../lib/host-abi/wire-schema.js'
+import { describeLiveHost, resolveLiveHost } from '../lib/host-abi/live-host.js'
 import { buildReminderMessage, PLUGIN_NAME } from '../lib/prestep.js'
 
 const ROOT_DIR = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -386,7 +388,21 @@ const CLIENT_REMOTE_FACES_BASELINE = {
   settings: ['describe', 'mutate'],
   credentials: ['describe', 'set', 'unset'],
   agentPresets: ['list'],
-  session: ['modelCatalog', 'selectModel'],
+  // ARCH-010（宿主 0.3.0-rc.2）：`session.modelCatalog` 迁至 `models.catalog` —— session 面
+  // 只剩 selectModel；能力面单独登记在 CLIENT_REMOTE_CAPABILITIES（下）。
+  session: ['selectModel'],
+}
+/**
+ * 宿主能力候选绑定基线（ARCH-010 轴②：能力 ≠ 落点）。代码侧权威 =
+ * `lib/host-abi/client-remotes.js` 的 CLIENT_REMOTE_CAPABILITIES；本表为其冻结副本，
+ * 漂移即红（S1c）。候选序 = 优先级（首个可用者胜）；`since`/`until` 是代际注记，
+ * 运行期不参与判定（只看能力是否真的在场——不把版本推断当第二层耦合）。
+ */
+const CLIENT_REMOTE_CAPABILITIES_BASELINE = {
+  modelCatalog: [
+    { face: 'models', method: 'catalog', since: '0.3.0' },
+    { face: 'session', method: 'modelCatalog', since: '0.1.5', until: '0.2.2' },
+  ],
 }
 /** Node 侧 ctx 服务面基线（§4.3 域 3 的 11 服务 × 方法形状契约）。 */
 const CTX_SERVICES_BASELINE = {
@@ -507,7 +523,11 @@ const CONSUMER_BARE_CTX_GET_ALLOWLIST = {
   'prestep.js': { sessionProjections: 1, llm: 1 },
   'tool.js': { router: 3 },
   'preset-defaults.js': { agentDefaultModel: 1 },
-  'client.js': { 'remote.*': 2, 'dynamic-inject': 1, 'remote.router': 3, conversation: 1, modelDirectories: 2 },
+  // ARCH-010：`remote.*` 2 → 3 —— 新增的一处是 `resolveRemoteBinding`（能力候选绑定的
+  // 单一解析点：按候选表逐个 `ctx.get('remote.<face>')` 探测，再回落 `ctx.remote[face]`）。
+  // 它替代的是原先写死在调用点的 `sessionFace()` 面名，不是域外新增散点；同名解析面
+  // 的权威单点在 lib/host-abi/client-remotes.js（本清单锁的是浏览器镜像内的同构副本）。
+  'client.js': { 'remote.*': 3, 'dynamic-inject': 1, 'remote.router': 3, conversation: 1, modelDirectories: 2 },
 }
 /** scoped 生命周期钩子（W-3 收窄口径：veto 语义 / 热路径零介入——直订合法，不在域管清单）。 */
 const SCOPED_HOOK_EVENTS = ['agent/pre-step', 'agent/created', 'agent/request']
@@ -653,14 +673,21 @@ const WIRE_SCHEMA_WHITELIST = {
     schema: ['id', 'name'],
     dynamic: { file: 'lib/host-abi/client-remotes.js', marker: 'function joinProviderDirectoryHost(', pattern: /provider\.([A-Za-z_]\w*)/g },
   },
-  'session.modelCatalog': {
+  // ARCH-010（宿主 0.3.0-rc.2）：模型目录能力 **0.3.0 起迁到 `models.catalog`**（旧落点
+  // `session.modelCatalog` 存在于 ≤0.2.2）。结果 schema 逐字段不变（0.3.0 实读 =
+  // {default, routableProviders, groups, failures}）⇒ 白名单字段面零改动，只有**落点**
+  // 变了。故 `expectSymbol` 升为**候选符号组**（`symbolMode: 'any'`：任一命中即绿，
+  // 全 miss 才红）——与运行面 CLIENT_REMOTE_CAPABILITIES 同构，同一能力面在两代宿主
+  // 上都被同一判据看护（不会因换落点而变成「不可判定」）。
+  'models.catalog': {
     since: '0.1.5',
-    anchor: 'dsh-api-remotes 的 lib/client.js 的 session_modelCatalog_result schema（S7 增强组按符号逐字核验）',
+    anchor: 'dsh-api-remotes 的 lib/client.js 的 models_catalog_result schema（0.3.0 起）/ session_modelCatalog_result（≤0.2.2；候选符号组，S7 增强组按命中的那个符号逐字核验）',
     expectPackage: 'dsh-api-remotes',
     expectFile: ['lib/client.js'],
-    expectSymbol: ['session_modelCatalog'],
+    expectSymbol: ['models_catalog', 'session_modelCatalog'],
+    symbolMode: 'any',
     schema: ['default', 'routableProviders', 'groups', 'failures'],
-    dynamic: { file: 'lib/host-abi/client-remotes.js', marker: "models: guard('remote.session'", pattern: /catalog\.([A-Za-z_]\w*)/g },
+    dynamic: { file: 'lib/host-abi/client-remotes.js', marker: "models: guard('remote.modelCatalog'", pattern: /catalog\.([A-Za-z_]\w*)/g },
   },
   'settings.describe': {
     since: '0.1.5',
@@ -755,6 +782,13 @@ const hostTarget = (() => {
   const candidates = []
   if (process.env.DSH_HOST_SOURCE) candidates.push({ root: process.env.DSH_HOST_SOURCE, origin: 'DSH_HOST_SOURCE' })
   if (process.env.DSH_HOST_PACKAGES) candidates.push({ root: process.env.DSH_HOST_PACKAGES, origin: 'DSH_HOST_PACKAGES' })
+  // 运行宿主候选（ARCH-009 轴④，优先级仅次于显式覆盖）：`DSH_INSTALL_DIR` 指向的
+  // 这份宿主就是用户真正在跑的那份——此前不在候选序里，桌面用户跑门控时靶子会落到
+  // 机器上恰好存在的旧树（本机实测 0.2.1-rc.2 vs 运行 0.2.2-rc.5），门控绿而与运行
+  // 宿主无关（RISK-003 观测盲区）。asar 分发不可遍历 ⇒ 不入候选，改由下方可见 note
+  // 点名「靶子 ≠ 运行宿主」并给出抽取命令（P8：不静默降级）。
+  const live = resolveLiveHost()
+  if (live.readable) candidates.push({ root: live.scopeRoot, origin: `live-host(${live.version})` })
   // npm 全局树候选（ARCH-005 R0 / F-A）：APPDATA 标准路径优先；未命中再 `npm root -g` 兜底。
   const globalNpmScopeRoots = []
   if (process.env.APPDATA) {
@@ -792,10 +826,18 @@ const hostTarget = (() => {
     return null
   }
   const versionsOf = (candidate) => Object.fromEntries(HOST_KEY_PACKAGES.map((name) => [name, versionOf(candidate, name)]))
-  const expectedOf = (name) => (name === 'dsh' ? targetBaseline.dsh : targetBaseline.dshPackages)
+  // ARCH-009：期望集 = 代表构建 + 该代际**已实测构建集合**（`verified`）——同代际补丁级
+  // 预发布推进（0.2.2-rc.1 → rc.5）实测后不再误报「靶子非基线副本」（旧判据按单一
+  // dshPackages 逐字比对，rc.5 靶子恒告警）。dsh CLI 包另含 `dsh` 字段：0.1.5 代
+  // CLI（rc.1）与包版本（rc.2）本就不同，故取并集。
+  const verifiedBuilds = Array.isArray(targetBaseline.verified) && targetBaseline.verified.length > 0
+    ? targetBaseline.verified
+    : [targetBaseline.dshPackages]
+  const expectedSetOf = (name) => (name === 'dsh' ? [targetBaseline.dsh, ...verifiedBuilds] : verifiedBuilds)
+  const expectedLabelOf = (name) => (name === 'dsh' ? targetBaseline.dsh : targetBaseline.dshPackages)
   const versions = hit ? versionsOf(hit) : null
   const mismatches = versions
-    ? HOST_KEY_PACKAGES.filter((name) => versions[name] !== expectedOf(name)).map((name) => `${name}@${versions[name] ?? 'absent'} ≠ ${expectedOf(name)}`)
+    ? HOST_KEY_PACKAGES.filter((name) => !expectedSetOf(name).includes(versions[name])).map((name) => `${name}@${versions[name] ?? 'absent'} ≠ ${expectedLabelOf(name)}`)
     : []
   // ARCH-007 A：S7 7a 分代判定的参照 = **靶子宿主树实读版本**（非所选基线）。
   // 单点来源 = 靶子树 `dsh/package.json`（npm-global 树的 dsh 主包在 scope 外两层，经
@@ -809,6 +851,8 @@ const hostTarget = (() => {
     root: hit?.root ?? null,
     origin: hit?.origin ?? null,
     candidates,
+    live,
+    verifiedBuilds,
     versions,
     hostVersion: versions?.dsh ?? null,
     hostVersionPath,
@@ -817,10 +861,11 @@ const hostTarget = (() => {
   }
 })()
 const versionLine = (versions) => HOST_KEY_PACKAGES.map((name) => `${name}@${versions[name] ?? 'absent'}`).join(' / ')
+console.log(`      · ${describeLiveHost(hostTarget.live)}`)
 if (hostTarget.root) {
   const others = hostTarget.candidates.filter(({ root }) => root !== hostTarget.root).map(({ origin }) => origin)
   console.log(`      · 靶子 = ${hostTarget.root}（来源 ${hostTarget.origin}；候选 ${hostTarget.candidates.length} 个${others.length > 0 ? `，降序取首命中，未选：${others.join(' / ')}` : ''}）`)
-  console.log(`      · 靶子关键包版本: ${versionLine(hostTarget.versions)}（基线[${targetBaseline.id}/${targetBaseline.status}] dsh ${targetBaseline.dsh} / dsh-* ${targetBaseline.dshPackages}）`)
+  console.log(`      · 靶子关键包版本: ${versionLine(hostTarget.versions)}（基线[${targetBaseline.id}/${targetBaseline.status}] dsh ${targetBaseline.dsh} / dsh-* ${targetBaseline.dshPackages}；已实测构建 ${JSON.stringify(hostTarget.verifiedBuilds)}）`)
   // ARCH-007 A：分代判定的靶子版本来源单点化——只认靶子树 package.json 实读，不拿基线值顶替。
   console.log(hostTarget.hostVersion === null
     ? '      · 靶子宿主版本: 不可读（靶子树缺 dsh/package.json 或 JSON 坏）→ S7 7a 分代判定 fail-closed：全量期望，不按基线代际放宽'
@@ -833,10 +878,21 @@ if (hostTarget.root) {
     console.log(`      · 版本一致性告警（FIX-037 ③）: ${hostTarget.mismatches.join('; ')}`)
     note(`S3/S7 宿主靶子版本一致性: 关键包 ≠ 所选基线 ${targetBaseline.id}(${targetBaseline.status})（${hostTarget.mismatches.join('; ')}）→ 靶子可能非所选基线副本（RISK-003 预警对象不确定），S3/S7 结论仅对该副本成立`)
   } else {
-    console.log(`      · 版本一致性: 关键包版本 === 所选基线 ${targetBaseline.id} 档案项（靶子与所选实测基线同版——RISK-003 预警对象可判定）`)
+    // ARCH-009：一致性成立分两态——代表构建（逐字同版）/ 同代际已实测构建（verified 集合内）。
+    const representativeOf = (name) => (name === 'dsh' ? targetBaseline.dsh : targetBaseline.dshPackages)
+    const isRepresentative = HOST_KEY_PACKAGES.every((name) => hostTarget.versions?.[name] === representativeOf(name))
+    console.log(isRepresentative
+      ? `      · 版本一致性: 关键包版本 === 所选基线 ${targetBaseline.id} 档案项代表构建（靶子与所选实测基线同版——RISK-003 预警对象可判定）`
+      : `      · 版本一致性: 关键包版本 ∈ 所选基线 ${targetBaseline.id} 档案项的已实测构建集合（靶子 = ${hostTarget.versions?.dsh ?? '?'}，代表构建 = ${targetBaseline.dshPackages}——同代际实测构建，RISK-003 预警对象可判定）`)
   }
 } else {
   console.log('      · 不可达（DSH_HOST_SOURCE 未设且本地无 _npx 缓存）→ S3 宿主侧半边与 S7 组均记 skip（BR-03：静态守卫不依赖宿主）')
+}
+// 靶子 ≠ 运行宿主（ARCH-009 轴④）：桌面 asar 分发下运行宿主不可遍历，靶子只能落到
+// 机器上的其它副本 ⇒ 本套件的宿主面结论**不覆盖用户实际在跑的那份**。这不是失败
+// （BR-03：静态守卫不依赖宿主），但必须可见——否则「门控绿」会被读成「运行宿主已验证」。
+if (hostTarget.live.kind === 'asar' && !process.env.DSH_HOST_SOURCE) {
+  note(`S3/S7 宿主靶子 = 运行宿主?: 否——运行宿主是桌面 asar 分发（${hostTarget.live.installDir}），原生 fs 不可遍历；本套件靶子 = ${hostTarget.origin ?? '<不可达>'}。核验运行宿主请执行 node scripts/host-doctor.mjs（自动抽取 → 探针 → 本套件）`)
 }
 
 // ── ARCH-007 B4 / R-1：分发形态判别（**内容判据**单一实现 lib/host-abi/distribution.js）──
@@ -1012,6 +1068,8 @@ console.log('S1 契约快照四类面（宿主面形状漂移即红；宿主新�
 // S1c remote 面方法形状（CLIENT_REMOTE_FACES 代码侧权威 + 浏览器镜像 parity）
 {
   check('S1c 契约快照: CLIENT_REMOTE_FACES === 基线五命名空间方法集（域内权威单点）', deepEqual(CLIENT_REMOTE_FACES, CLIENT_REMOTE_FACES_BASELINE), CLIENT_REMOTE_FACES)
+  check('S1c 契约快照: CLIENT_REMOTE_CAPABILITIES === 基线候选绑定表（ARCH-010 轴②：能力 ≠ 落点——首个可用候选胜）',
+    deepEqual(CLIENT_REMOTE_CAPABILITIES, CLIENT_REMOTE_CAPABILITIES_BASELINE), CLIENT_REMOTE_CAPABILITIES)
   const mirrorMarker = 'CLIENT_REMOTE_FACES = {'
   let mirror = null
   const mirrorLiteral = blockOf(clientStripped, mirrorMarker)
@@ -1019,11 +1077,36 @@ console.log('S1 契约快照四类面（宿主面形状漂移即红；宿主新�
     try { mirror = new Function(`return ${mirrorLiteral}`)() } catch { mirror = null }
   }
   check('S1c 契约快照: 浏览器镜像 CLIENT_REMOTE_FACES === 权威单点（值级 parity；漂移即红——B2 镜像纪律）', mirror !== null && deepEqual(mirror, CLIENT_REMOTE_FACES))
+  const capabilityMirrorLiteral = blockOf(clientStripped, 'CLIENT_REMOTE_CAPABILITIES = {')
+  let capabilityMirror = null
+  if (capabilityMirrorLiteral) {
+    try { capabilityMirror = new Function(`return ${capabilityMirrorLiteral}`)() } catch { capabilityMirror = null }
+  }
+  check('S1c 契约快照: 浏览器镜像 CLIENT_REMOTE_CAPABILITIES === 权威单点（候选表双份漂移即红）',
+    capabilityMirror !== null && deepEqual(capabilityMirror, CLIENT_REMOTE_CAPABILITIES))
+  // ARCH-010 判别力（轴④）：两代宿主形状 × 一无所有——绑定结果必须是「首选落点 / 兜底落点 /
+  //   显式缺失」三态，且健康面如实报告绑到了谁（不是「版本对上了就绿」）。
+  const boundAt = (ctx) => resolveRemoteBinding(ctx, 'modelCatalog')
+  const ctx030 = { get: (name) => (name === 'remote.models' ? { catalog: async () => ({ ok: true, value: {} }) } : name === 'remote.session' ? { selectModel: async () => ({}) } : undefined) }
+  const ctx020 = { get: (name) => (name === 'remote.session' ? { modelCatalog: async () => ({ ok: true, value: {} }), selectModel: async () => ({}) } : undefined) }
+  const ctxNone = { get: () => undefined }
+  check('S1c 契约快照: 绑定解析 0.3.0 形状 → models.catalog（首选候选命中）',
+    boundAt(ctx030).face === 'models' && boundAt(ctx030).method === 'catalog')
+  check('S1c 契约快照: 绑定解析 0.2.x 形状 → session.modelCatalog（兜底候选命中，两代同码）',
+    boundAt(ctx020).face === 'session' && boundAt(ctx020).method === 'modelCatalog')
+  check('S1c 契约快照: 绑定解析 双落点皆缺 → ref=null + tried 逐项可读（不静默降级）',
+    boundAt(ctxNone).ref === null && boundAt(ctxNone).tried.length === CLIENT_REMOTE_CAPABILITIES_BASELINE.modelCatalog.length
+    && boundAt(ctxNone).tried.every((entry) => entry.endsWith(':missing')))
+  check('S1c 契约快照: 能力健康面按能力名报告并标注绑定落点（徽章/诊断可读）',
+    probeRemoteCapability(ctx030, 'modelCatalog').state === 'ok' && probeRemoteCapability(ctx030, 'modelCatalog').detail === 'models.catalog'
+    && probeRemoteCapability(ctxNone, 'modelCatalog').state === 'missing'
+    && String(probeRemoteCapability(ctxNone, 'modelCatalog').detail).startsWith('host-capability-missing:'))
   const probeCtx = { get: (name) => (name === 'remote.llm' ? { listProviders: () => {}, listConfigurableProviders: () => {} } : undefined) }
   const faces = createClientRemotes(probeCtx).health().faces
   check('S1c 契约快照: 面形状漂移 → degraded（缺 discoverModels）+ 面缺失 → missing（形状探针口径与基线一致）',
     faces.find((face) => face.name === 'llm')?.state === 'degraded' && String(faces.find((face) => face.name === 'llm')?.detail).includes('discoverModels')
-    && faces.find((face) => face.name === 'session')?.state === 'missing')
+    && faces.find((face) => face.name === 'session')?.state === 'missing'
+    && faces.find((face) => face.name === 'modelCatalog')?.state === 'missing')
 }
 
 // S1d ctx 服务面（CTX_SERVICES 单点 + probe 派生）
@@ -1291,9 +1374,18 @@ console.log('S5 字段级 wire schema 白名单断言（S-5：消费字段 ⊆ �
       check(`S5 字段: ${face} 声明的宿主包×文件在宿主靶子中存在（捏造包/文件即红；靶子 ${hostTarget.origin}）`,
         absentFiles.length === 0, { absentFiles, hostRoot: hostTarget.root })
       if (hostApiText !== null) {
-        const absentSymbols = declaredSymbols.filter((name) => !hostApiText.includes(name))
-        check(`S5 字段: ${face} 声明的 schema 符号逐字在宿主 lib/client.js 内（捏造符号即红）`,
-          absentSymbols.length === 0, { absentSymbols })
+        // ARCH-010：`symbolMode: 'any'` 的面（能力面换落点）按**候选符号组**判定——
+        // 至少一个候选在位即绿（全 miss 红 = 该能力面已无任何可核声明），命中者上 note
+        // 作为「这一代宿主绑到了哪个落点」的机读证据。
+        const hitSymbols = declaredSymbols.filter((name) => hostApiText.includes(name))
+        const absentSymbols = spec.symbolMode === 'any'
+          ? (hitSymbols.length > 0 ? [] : declaredSymbols)
+          : declaredSymbols.filter((name) => !hitSymbols.includes(name))
+        check(`S5 字段: ${face} 声明的 schema 符号${spec.symbolMode === 'any' ? '至少一个候选在位（换落点能力面）' : '逐字在宿主 lib/client.js 内'}（捏造符号即红）`,
+          absentSymbols.length === 0, { absentSymbols, hitSymbols })
+        if (spec.symbolMode === 'any' && hitSymbols.length > 0) {
+          note(`S5 字段: ${face} 本代宿主命中的候选落点 = ${hitSymbols.join(' | ')}（候选组共 ${declaredSymbols.length} 个；0.3.0 迁 models.catalog 的能力面证据）`)
+        }
       }
     } else if (hostTarget.root && !baselineIncludes(spec.since)) {
       // ARCH-005 R3 分代：白名单形态定型于更高代际——对所选基线的宿主侧核验记可见 skip
@@ -1325,7 +1417,7 @@ console.log('S5 字段级 wire schema 白名单断言（S-5：消费字段 ⊆ �
   check('S5 字段: 浏览器镜像逐字段消费面与权威单点一致（B2 镜像纪律；字段面漂移即红）',
     deepEqual(mirrorFields, fieldsIn(joinBlock, /entry\.([A-Za-z_]\w*)/g)), { mirrorFields })
   check('S5 字段: modelCatalog 消费面 = {groups, failures}（default/routableProviders 未消费——白名单容纳不越界）',
-    deepEqual(fieldsIn(blockOf(stripComments(readHostAbi('client-remotes.js')), "models: guard('remote.session'"), /catalog\.([A-Za-z_]\w*)/g), ['failures', 'groups']))
+    deepEqual(fieldsIn(blockOf(stripComments(readHostAbi('client-remotes.js')), "models: guard('remote.modelCatalog'"), /catalog\.([A-Za-z_]\w*)/g), ['failures', 'groups']))
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1412,33 +1504,20 @@ console.log('S7 增强靶子（宿主 checkout 可达时直读源码核验常量
     // 7b 字段级 wire schema 宿主声明源（逐面取值级字段表）
     const hostClientSource = readFace('wire schema 宿主声明源', 'dsh-api-remotes', 'lib', 'client.js')
     const hostClientLines = hostClientSource === null ? [] : hostClientSource.split(/\r?\n/)
-    const schemaBlockOf = (fileName) => {
-      const line = hostClientLines.findIndex((text) => text.includes(`${fileName}$schema = `))
-      if (line < 0) return ''
-      return hostClientLines.slice(line, line + 60).join('\n')
-    }
-    const topLevelFields = (block) => {
-      const start = block.indexOf('{')
-      if (start < 0) return []
-      const out = []
-      let depth = 0
-      for (let index = start; index < block.length; index++) {
-        const char = block[index]
-        if (char === '{') depth += 1
-        else if (char === '}') { depth -= 1; if (depth === 0) break } else if (depth === 1 && char === '"') {
-          const end = block.indexOf('"', index + 1)
-          const next = block.slice(end + 1).match(/^\s*:/)
-          if (end > index && next) out.push(block.slice(index + 1, end))
-          index = end
-        }
-      }
-      return [...new Set(out)]
-    }
+    // 定位 / 取字段 / 三向判定 = lib/host-abi/wire-schema.js 单点（ARCH-009 轴②：此前本文件
+    // 与 scripts/host-radar-probe.mjs 各有一份手抄实现，同一处宿主构建变化同时打穿两侧）。
+    // 判据语义见该模块头：符号后缀 + 可选空白 + `=`（不依赖排版）；白名单字段全部在场
+    // 为绿、宿主新增字段为 additive note、字段收缩为红。
+    const schemaBlockOf = (schemaName) => resolveWireSchemaBlock(hostClientSource, schemaName)
+    const topLevelFields = (block) => topLevelFieldsOf(block)
     // FIX-043 批 A：schemaCases 与 S5 锚点符号同源单点派生（约定 = 面键去点 + `_result`，与
     //   S5 的 `anchorHostForm` 判据同一表达式）——消除两处手抄映射的漂移面（P5 单点化）。
     // 宿主 client.js 缺席已由 readFace 记结构化 FAIL ⇒ 本组零字段判据（避免 6 面空数组刷屏失败）。
-    const schemaCases = hostClientLines.length === 0 ? [] : Object.keys(WIRE_SCHEMA_WHITELIST).map((face) => [`${face.replace('.', '_')}_result`, face])
-    for (const [schemaName, face] of schemaCases) {
+    // ARCH-010：候选符号组（`expectSymbol` 多项 = 换落点能力面）由 `resolveWireSchemaFace`
+    //   **单点解析**（探针共用同一实现——不允许两侧各写一份派生逻辑，D2 型假红的复发面）；
+    //   全 miss 显式判红（不得退化成「空字段集三向判定」而把「面消失」伪装成「字段收缩」）。
+    const schemaCases = hostClientLines.length === 0 ? [] : Object.keys(WIRE_SCHEMA_WHITELIST)
+    for (const face of schemaCases) {
       if (!baselineIncludes(WIRE_SCHEMA_WHITELIST[face].since)) {
         // ARCH-005 R3 分代：白名单形态定型于更高代际（agentPresets.list 的 {presets} 收缩
         // 定型于 0.2.0——0.1.5 树实读为 {presets,authorable}）→ 对所选基线的顶层字段判等
@@ -1446,9 +1525,28 @@ console.log('S7 增强靶子（宿主 checkout 可达时直读源码核验常量
         note(`S7 增强: 宿主 schema ${face} since=${WIRE_SCHEMA_WHITELIST[face].since} > 所选基线 ${targetBaseline.id} → 顶层字段判等记 skip（白名单形态定型于更高代际——ARCH-005 R3 分代判定）`)
         continue
       }
-      const fields = topLevelFields(schemaBlockOf(schemaName))
+      const resolved = resolveWireSchemaFace(hostClientSource, face, WIRE_SCHEMA_WHITELIST[face])
+      if (resolved.block === null) {
+        check(`S7 增强: 宿主 schema ${face} 声明块可定位（候选 ${resolved.tried.join(' | ')} 全 miss——能力面在两代宿主均不可核）`, false, { tried: resolved.tried })
+        continue
+      }
+      if (resolved.tried.length > 1) note(`S7 增强: 宿主 schema ${face} 本代绑定符号 = ${resolved.symbol}（候选 ${resolved.tried.join(' | ')}；ARCH-010 换落点能力面）`)
+      const fields = topLevelFields(resolved.block)
       const expected = WIRE_SCHEMA_WHITELIST[face].schema
-      check(`S7 增强: 宿主 schema ${face} 顶层字段 === 白名单（${fields.join(',')}）`, deepEqual(fields, expected), fields)
+      // 三向判定（ARCH-009 轴①③：消费面契约 = 白名单字段**全部在场**，宿主新增字段
+      // 属 additive 不制造人工刷新红——与 7a 转发事件「镜像 ⊆ 宿主 + 打印增量」同构）：
+      // - removed ≠ ∅ → 红：白名单字段被宿主删除/改名 = 消费面断裂（含符号整体不可解析）；
+      // - added ≠ ∅ → 绿 + 可见 note：宿主纯增量，插件消费代码零改动（0.2.2-rc.5 实例：
+      //   credentials.describe 新增 masked，插件 frozen.consumed 仅 configured）；
+      // - 全等 → 绿（零差异）。
+      // 旧判据 deepEqual(fields, expected) 对 additive 变更恒红 ⇒ 每次宿主加字段都要改
+      // 白名单（ARCH-006 已为此扩张过一次），与「低代价适配」互斥。判定实现单点在
+      // lib/host-abi/wire-schema.js（classifyWireSchemaFields，探针共用）。
+      const { removed, added } = classifyWireSchemaFields(expected, fields)
+      check(`S7 增强: 宿主 schema ${face} 白名单字段全部在场（${expected.length}/${expected.length}；宿主 ${fields.length} 项顶层字段）`, removed.length === 0, { missing: removed, host: fields })
+      if (added.length > 0) {
+        driftNote(`S7 增强: 宿主 schema ${face} 新增顶层字段（additive——消费面不受影响，无需改码；如需冻结快照随基线登记）: [${added.join(', ')}]`)
+      }
     }
     // 7c 形状锚点源码在位（model-selection 面 / directoryFor / LlmAdapter 方法行）——ARCH-007 D4：
     //    候选落点旧位置在前；命中旧落点核验旧符号链，命中新落点核验 0.2.2 承接符号链。
@@ -1610,6 +1708,27 @@ const hostV4Contract = await (async () => {
   let module = null
   let importError = null
   try { module = await import(pathToFileURL(entry).href) } catch (error) { importError = error }
+  if (module === null) {
+    // 抽取布局判据（ARCH-009 轴③）：桌面 asar 抽取产物是**扁平 scope 目录**
+    // （`<scope>/<包>`，无 `node_modules` 层级）⇒ 宿主包之间的传递依赖
+    // （实测：dsh-session-format-v3-to-v4 → dsh-session-format-v2-to-v3 → …）在 Node
+    // 的解析序里不可达；且抽取树**只含 `@deepseek-ai/*`**，第三方依赖
+    // （实测：dsh-util-time → @js-temporal/polyfill）天然不在树内。
+    // 两类都是**布局/取证范围**所致，不是契约漂移——但判据必须精确，禁按错误文本一刀切：
+    // - 缺的包在 `@deepseek-ai/` 下且**树内存在** → 扁平布局所致（可见 skip）；
+    // - 缺的包是第三方（scope 外）→ 抽取范围所致（可见 skip）；
+    // - 缺的包在 `@deepseek-ai/` 下且**树内不存在** → 宿主真删除该依赖（落回红判据）。
+    const missingPackage = /Cannot find package '([^']+)'/.exec(String(importError?.message ?? ''))?.[1] ?? null
+    const scopedMissing = missingPackage !== null && missingPackage.startsWith('@deepseek-ai/')
+    const missingDir = scopedMissing ? join(hostTarget.root, missingPackage.slice('@deepseek-ai/'.length)) : null
+    if (missingPackage !== null && (!scopedMissing || existsSync(missingDir))) {
+      const why = scopedMissing
+        ? `扁平 scope 布局（包本体在树内 ${missingDir}）`
+        : '抽取树只含 @deepseek-ai/*（第三方依赖不在取证范围）'
+      note(`S8/S8b 宿主 v4 合约: 传递依赖 ${missingPackage} 不可解析——${why} → 两组记 skip（布局/取证范围所致，非契约漂移；完整安装树实跑）`)
+      return { status: 'skip' }
+    }
+  }
   check(`S8/S8b 宿主 v4 合约: 宿主模块 ${V4_PACKAGE} 可 import（真实入口 ${entry}）`, module !== null, { importError: importError === null ? null : String(importError?.message ?? importError) })
   return module === null ? { status: 'fail' } : { status: 'ok', module, entry }
 })()

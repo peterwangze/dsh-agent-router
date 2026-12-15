@@ -74,6 +74,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { classifyWireSchemaFields, resolveWireSchemaFace, topLevelFieldsOf } from '../lib/host-abi/wire-schema.js'
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url))
 const DEFAULT_REPO = resolve(SCRIPT_DIR, '..')
@@ -320,17 +321,27 @@ const versionOf = (name) => {
   }
   return null
 }
+// ARCH-009：dsh-* 期望集 = 该代际**已实测构建集合**（`verified`，含代表构建）——同代际
+// 补丁级预发布推进实测后不再误报 `package.version` 代差；cordis / schemastery 仍按单值
+// （平台包不随 dsh 补丁推进）。`expected` 字段保留代表构建（人读锚值），`verified` 单列。
+const verifiedBuilds = Array.isArray(selectedBaseline.verified) && selectedBaseline.verified.length > 0
+  ? selectedBaseline.verified
+  : [selectedBaseline.dshPackages]
 const expectedVersionOf = (name) => (name === 'dsh' ? selectedBaseline.dsh
   : name === 'cordis' ? selectedBaseline.cordis
     : name === 'schemastery' ? selectedBaseline.schemastery
       : selectedBaseline.dshPackages)
+const acceptedVersionsOf = (name) => (name === 'dsh' ? [selectedBaseline.dsh, ...verifiedBuilds]
+  : name === 'cordis' || name === 'schemastery' ? [expectedVersionOf(name)]
+    : verifiedBuilds)
 const packageTable = {}
 for (const name of [...KEY_PACKAGES, 'cordis', 'schemastery']) {
   const expected = expectedVersionOf(name)
+  const accepted = acceptedVersionsOf(name)
   const version = versionOf(name)
   packageTable[name] = version === null
-    ? { status: 'absent', version: null, expected }
-    : { status: version === expected ? 'match' : 'mismatch', version, expected }
+    ? { status: 'absent', version: null, expected, accepted }
+    : { status: accepted.includes(version) ? 'match' : 'mismatch', version, expected, accepted }
 }
 const packageMismatches = Object.entries(packageTable).filter(([, entry]) => entry.status === 'mismatch').map(([name, entry]) => `${name}@${entry.version} ≠ ${entry.expected}`)
 const packageAbsent = Object.entries(packageTable).filter(([, entry]) => entry.status === 'absent').map(([name]) => name)
@@ -479,41 +490,25 @@ const forwardedEvents = hostEvents === null
       mirrorOnly: FORWARDED_EVENT_ALLOWLIST.filter((event) => !hostEvents.includes(event)),
     }
 
-// ③ schema 字段（六面顶层字段双向——S7 7b topLevelFields 同算法）
-const hostClientLines = (hostRead('dsh-api-remotes', 'lib/client.js') ?? '').split(/\r?\n/)
-const schemaBlockOf = (symbol) => {
-  const line = hostClientLines.findIndex((text) => text.includes(`${symbol}$schema = `))
-  return line < 0 ? '' : hostClientLines.slice(line, line + 60).join('\n')
-}
-const topLevelFields = (block) => {
-  const start = block.indexOf('{')
-  if (start < 0) return []
-  const out = []
-  let depth = 0
-  for (let index = start; index < block.length; index++) {
-    const char = block[index]
-    if (char === '{') depth += 1
-    else if (char === '}') { depth -= 1; if (depth === 0) break } else if (depth === 1 && char === '"') {
-      const end = block.indexOf('"', index + 1)
-      const next = block.slice(end + 1).match(/^\s*:/)
-      if (end > index && next) out.push(block.slice(index + 1, end))
-      index = end
-    }
-  }
-  return [...new Set(out)]
-}
+// ③ schema 字段（六面顶层字段——与契约套件 S7 7b 共用 lib/host-abi/wire-schema.js 单点；
+//    ARCH-009 轴②：此前两侧各有一份手抄实现，同一处宿主构建变化（0.2.2-rc.5 的 client.js
+//    被压缩、赋值号前无空格）同时打穿两个通道 ⇒ 契约套件假红 + 探针误报「必须改」）
+const hostClientSource = hostRead('dsh-api-remotes', 'lib/client.js')
+const topLevelFields = (block) => topLevelFieldsOf(block)
 const wireSchemas = {}
 for (const [face, spec] of Object.entries(WIRE_SCHEMA_WHITELIST)) {
-  const symbol = `${face.replace('.', '_')}_result`
-  const block = schemaBlockOf(symbol)
-  const hostFields = block === '' ? null : topLevelFields(block)
+  // ARCH-010：符号候选组解析单点（`resolveWireSchemaFace`）——与契约套件 S7 共用同一实现。
+  // 旧写法按「面键去点 + `_result`」单点派生，宿主换落点（session.modelCatalog →
+  // models.catalog）时同一份面在本探针会判「必须改」而契约套件判绿（D4 型分桶相反的复发面）。
+  const resolved = resolveWireSchemaFace(hostClientSource, face, spec)
+  const symbol = resolved.symbol
+  const hostFields = resolved.block === null ? null : topLevelFields(resolved.block)
   wireSchemas[face] = hostFields === null
-    ? { symbol, baselineFields: spec.schema, error: `schema symbol '${symbol}$schema' not found in host lib/client.js` }
-    : {
-        symbol, hostFields, baselineFields: spec.schema,
-        hostOnly: hostFields.filter((field) => !spec.schema.includes(field)),
-        baselineOnly: spec.schema.filter((field) => !hostFields.includes(field)),
-      }
+    ? { symbol, tried: resolved.tried, baselineFields: spec.schema, error: `schema symbol '${symbol}$schema' not found in host lib/client.js（候选 ${resolved.tried.join(' | ')} 全 miss）` }
+    : (() => {
+        const { removed, added } = classifyWireSchemaFields(spec.schema, hostFields)
+        return { symbol, tried: resolved.tried, hostFields, baselineFields: spec.schema, hostOnly: added, baselineOnly: removed }
+      })()
 }
 const schemaFacesWithDiff = Object.entries(wireSchemas)
   .filter(([, face]) => face.error !== undefined || face.hostOnly.length > 0 || face.baselineOnly.length > 0)
@@ -605,8 +600,16 @@ const matrix = (() => {
   if (forwardedEvents.error !== undefined) {
     add('must', 'event', forwardedEvents.hostFile, forwardedEvents.error, '确认宿主事件声明源路径（harness 迁移即修探针读取面），否则事件面不可判定')
   } else {
-    for (const event of forwardedEvents.hostOnly) add('must', 'event', `event: ${event}`, '宿主已发射、镜像未收录（漏消费 → 永不转发）', '评估后登记 FORWARDED_EVENT_ALLOWLIST（含 since 注记）；确认无需转发需留理由')
-    for (const event of forwardedEvents.mirrorOnly) add('suggest', 'event', `event: ${event}`, '镜像收录但宿主声明源已无（死项 → 永不触发）', '从镜像删除，或确认宿主改名后重登记')
+    // 事件面分桶（ARCH-009 轴②：与契约套件 7a 的语义对齐——此前两侧相反：
+    //   探针把「宿主新增」判必须改、把「宿主除名」判建议改；契约套件恰好相反
+    //   （7a 断言 镜像 ⊆ 宿主，宿主除名即红；宿主新增只打印增量 note）。同一份
+    //   事实两个权威给出相反结论 = 人读面不可信，故按**消费面风险**统一：
+    //   - 宿主新增（hostOnly）= additive：插件不消费即零影响，属能力机会 → 建议改；
+    //   - 宿主除名（mirrorOnly）= 镜像声明了宿主已不再转发的事件：若插件订阅它，
+    //     订阅静默失效（运行时 $on 白名单外即拒绝，但白名单内而宿主不转发 = 死订阅）
+    //     → 必须改（删镜像项或按宿主新名重登记）。
+    for (const event of forwardedEvents.hostOnly) add('suggest', 'event', `event: ${event}`, '宿主新增转发事件、镜像未收录（additive——插件未消费即零影响）', '评估是否需要消费；如需消费必须登记 FORWARDED_EVENT_ALLOWLIST（运行时 $on 白名单外即拒绝，含 since 注记）')
+    for (const event of forwardedEvents.mirrorOnly) add('must', 'event', `event: ${event}`, '镜像收录但宿主声明源已无（若插件订阅该事件 → 订阅静默失效/永不触发）', '确认无消费后从镜像删除，或按宿主改名重登记')
     if (forwardedEvents.hostOnly.length + forwardedEvents.mirrorOnly.length === 0) {
       add('none', 'event', forwardedEvents.hostFile, `镜像 ${forwardedEvents.mirrorCount} 项 ⊆ 宿主 ${forwardedEvents.hostCount} 项，无死项`, '无需动作')
     }
@@ -640,7 +643,7 @@ const matrix = (() => {
   }
 
   return {
-    policy: '必须改 = 不改即错的消费面缺口（真位移/漏消费/字段收缩/面不可读）；建议改 = 判断后动（版本代差/声明面增量/分发形态不可验/证据缺口）；无需改 = 零差异面。分桶按影响，不解析 semver（ARCH-007 §7）。',
+    policy: '必须改 = 不改即错的消费面缺口（真位移/镜像死项/字段收缩/面不可读）；建议改 = 判断后动（版本代差/声明面增量/分发形态不可验/证据缺口）；无需改 = 零差异面。分桶按影响，不解析 semver（ARCH-007 §7；事件面分桶与契约套件 7a 同语义——ARCH-009）。',
     must: buckets.must, suggest: buckets.suggest, none: buckets.none,
     counts: { must: buckets.must.length, suggest: buckets.suggest.length, none: buckets.none.length },
   }

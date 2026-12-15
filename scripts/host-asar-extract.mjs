@@ -133,13 +133,24 @@ const readHeader = () => {
   const jsonLen = head.readUInt32LE(12)
   if (pickleSize !== ASAR_PICKLE_SIZE) die(`asar magic 非法（首字段 = ${pickleSize}，期望 ${ASAR_PICKLE_SIZE}）：${archivePath} 不是 Electron asar 或已损坏`)
   if (jsonLen < 2 || jsonLen > archiveStat.size - 16) die(`asar 头 JSON 长度越界（jsonLen=${jsonLen}，归档 ${archiveStat.size} B）`)
-  if (payloadSize !== jsonLen + 8) die(`asar 头长度自相矛盾（payloadSize=${payloadSize} ≠ jsonLen+8=${jsonLen + 8}）`)
+  // 头契约（ARCH-009，0.2.2-rc.5 桌面 asar 实测校准）：dataStart = 8 + payloadSize，
+  // JSON 占 [16, 16+jsonLen)，故 payloadSize = 8 + jsonLen + pad，pad = 写入器对齐填充
+  // （0..7）。旧实现断言 `payloadSize === jsonLen + 8`（即 pad 恒 0）是对**单一写入器
+  // 对齐结果**的过度拟合：rc.5 桌面 asar 实测 payloadSize=5,671,400 / jsonLen=5,671,389
+  // ⇒ pad=3，合法归档被误判「头损坏」，升级 SOP 第①步整条断在抽取器（P1 假红）。
+  // 判据改为「区间 + 填充字节全零」：区间拦长度篡改（-1 即越界），零填充拦真实损坏。
+  const pad = payloadSize - jsonLen - 8
+  if (pad < 0 || pad > 7) die(`asar 头长度自相矛盾（payloadSize=${payloadSize}，jsonLen=${jsonLen}，对齐填充=${pad} ∉ [0,7]）`)
   const dataStart = 8 + payloadSize
-  if (dataStart !== 16 + jsonLen) die(`asar 数据起点自相矛盾（8+payloadSize=${dataStart} ≠ 16+jsonLen=${16 + jsonLen}）`)
   if (dataStart > archiveStat.size) die(`asar 数据起点越界（${dataStart} > ${archiveStat.size}）`)
   const headerBuffer = Buffer.alloc(jsonLen)
   const jsonRead = readSync(fd, headerBuffer, 0, jsonLen, 16)
   if (jsonRead !== jsonLen) die(`asar 头 JSON 读取不完整（${jsonRead}/${jsonLen} B）`)
+  if (pad > 0) {
+    const padBuffer = Buffer.alloc(pad)
+    if (readSync(fd, padBuffer, 0, pad, 16 + jsonLen) !== pad) die(`asar 头填充区读取不完整（${pad} B @ ${16 + jsonLen}）`)
+    if (padBuffer.some((byte) => byte !== 0)) die(`asar 头填充区非零（${pad} B @ ${16 + jsonLen}）→ 头损坏`)
+  }
   let header
   try {
     header = JSON.parse(headerBuffer.toString('utf8'))

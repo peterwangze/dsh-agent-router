@@ -127,8 +127,9 @@ const insertNode = (root, segments, entry) => {
  * @param {Array<{ name: string, files?: Array<{ path: string, content?: string, unpacked?: boolean, link?: string }>, file?: { content?: string } }>} packages
  *   `files` = 前缀下的顶层**目录**条目（包）；`file` = 前缀下的顶层**文件**条目
  *   （与目录并列的混合形态，如真实 `dsh/desktop-runtime.json`）。
- * @param {{ rawHeader?: string, prefix?: string }} [options] rawHeader 用于构造坏 JSON / 缺 files 根的归档；
- *   prefix 缺省 PREFIX（其余用例的归档形态不变）
+ * @param {{ rawHeader?: string, prefix?: string, pad?: number }} [options] rawHeader 用于构造坏 JSON / 缺 files 根的归档；
+ *   prefix 缺省 PREFIX（其余用例的归档形态不变）；pad = 头部对齐填充字节数（0..7，
+ *   模拟真实写入器的 4 字节对齐——0.2.2-rc.5 桌面 asar 实测 pad=3）
  * @returns {string} 归档绝对路径
  */
 const buildAsar = (dir, packages, options = {}) => {
@@ -167,13 +168,14 @@ const buildAsar = (dir, packages, options = {}) => {
   }
   const headerJson = options.rawHeader ?? JSON.stringify(filesRoot)
   const jsonBuffer = Buffer.from(headerJson)
-  const payloadSize = jsonBuffer.length + 8
+  const pad = options.pad ?? 0
+  const payloadSize = jsonBuffer.length + 8 + pad
   const header = Buffer.alloc(16)
   header.writeUInt32LE(4, 0)
   header.writeUInt32LE(payloadSize, 4)
   header.writeUInt32LE(payloadSize - 4, 8)
   header.writeUInt32LE(jsonBuffer.length, 12)
-  writeFileSync(archivePath, Buffer.concat([header, jsonBuffer, ...packedChunks]))
+  writeFileSync(archivePath, Buffer.concat([header, jsonBuffer, Buffer.alloc(pad), ...packedChunks]))
   for (const { internal, buffer } of unpackedWrites) {
     const target = join(`${archivePath}.unpacked`, ...internal)
     mkdirSync(dirname(target), { recursive: true })
@@ -284,8 +286,28 @@ console.log('ARCH-007 host-asar-extract（packed/unpacked × 头部健全性 × 
     writeFileSync(path, buffer)
   })
   const lengthRun = runExtractor(['--archive', lengthArchive])
-  check('extract P8: payloadSize ≠ jsonLen+8 → exit 1 + 长度自相矛盾诊断',
+  check('extract P8: payloadSize 越出 [jsonLen+8, jsonLen+15] → exit 1 + 长度自相矛盾诊断',
     lengthRun.status === 1 && /自相矛盾/.test(lengthRun.stderr))
+  // 正向：头部对齐填充（真实写入器形态；0.2.2-rc.5 桌面 asar 实测 pad=3）必须被接受。
+  // 旧实现断言 payloadSize === jsonLen+8（pad 恒 0）→ 该归档被误判损坏，升级 SOP 第①步
+  // 断在抽取器（ARCH-009 回归点）。
+  const paddedArchive = buildAsar(join(sandbox, 'padded'), fixturePackages(), { pad: 3 })
+  const paddedOut = join(sandbox, 'padded-out')
+  const paddedRun = runExtractor(['--archive', paddedArchive, '--out', paddedOut])
+  check('extract: 头部对齐填充 pad=3（rc.5 桌面 asar 实测形态）→ 正常抽取，数据区起点按 payloadSize 计算',
+    paddedRun.status === 0
+      && readFileSync(join(paddedOut, 'pkg-a', 'lib', 'index.js'), 'utf8') === 'export const a = 1\n'
+      && readFileSync(join(paddedOut, 'pkg-b', 'package.json'), 'utf8').includes('pkg-b'),
+    { status: paddedRun.status, stderr: paddedRun.stderr })
+  const badPadArchive = corrupt('pad-nonzero', (path) => {
+    const buffer = readFileSync(path)
+    buffer.writeUInt32LE(buffer.readUInt32LE(4) + 2, 4) // 声明 pad=2，但填充区不存在/非零
+    writeFileSync(path, buffer)
+  })
+  const badPadRun = runExtractor(['--archive', badPadArchive])
+  check('extract P8: 声明填充但填充区非零/越界 → exit 1（区间判据不吞真实损坏）',
+    badPadRun.status === 1 && /填充区非零|自相矛盾|读取不完整/.test(badPadRun.stderr),
+    { status: badPadRun.status, stderr: badPadRun.stderr })
   const badJsonArchive = buildAsar(join(sandbox, 'bad-json'), fixturePackages(), { rawHeader: '{not json' })
   const badJsonRun = runExtractor(['--archive', badJsonArchive])
   check('extract P8: 头 JSON 不可解析 → exit 1（JSON.parse 异常被包装为结构化诊断）',

@@ -146,7 +146,10 @@ const LLM_ADAPTER_METHODS = ['providerInfo', 'providerRetryPolicy', 'imageReques
 const SCHEMA_FIELDS = {
   llm_listConfigurableProviders_result: ['provider', 'displayName', 'settingsNs', 'settingsPath', 'declared', 'defaultBaseURL', 'baseURLEnv', 'nativeAuth', 'error'],
   llm_listProviders_result: ['id', 'name'],
-  session_modelCatalog_result: ['default', 'routableProviders', 'groups', 'failures'],
+  // ARCH-010：0.3.0 起模型目录 schema 符号迁到 models_catalog_result（旧落点
+  // session_modelCatalog_result 至 ≤0.2.2）；夹具按**当前宿主**形态合成，
+  // 候选组的兜底路径由 tests/host-wire-schema.mjs 的解析单点用例覆盖。
+  models_catalog_result: ['default', 'routableProviders', 'groups', 'failures'],
   settings_describe_result: ['writable', 'hasDocument', 'namespaces'],
   credentials_describe_result: ['configured', 'source', 'writable'],
   agentPresets_list_result: ['presets'],
@@ -515,17 +518,24 @@ console.log('ARCH-007 分发形态判别（内容判据 × 不可验/缺失 × �
   // ⑥b ARCH-007 A（P1 事实修正回归网）：S7 7a 分代 skip 的参照 = **靶子树实读版本**（非所选基线）。
   //   最高冻结靶子（当前 0.2.1）+ 镜像 30 ⇒ since 更高的事件逐项可见 skip（含 since/靶子版本/
   //   事件名），不红。期望计数由镜像源 since 注记派生（禁硬编码 28/30）。
-  const guardOldTarget = runGuard(buildTree(mkdtemp('s7-old-target'), { base: FROZEN_HIGHEST, declarations: false }))
-  const oldTargetSkips = FROZEN_HIGHEST === null ? [] : FORWARDED_EVENT_ALLOWLIST
-    .filter((event) => !includesSince(EVENT_SINCE.get(event), FROZEN_HIGHEST.dsh))
+  // ARCH-010：0.2.2 降档 frozen 后「最高冻结项」= 0.2.2-rc.1，已不早于 0.2.2-rc.1 新增事件 ⇒
+  //   本用例的**前提**（靶子早于镜像事件 since）改按条件筛选：取「存在晚于它的镜像事件」的
+  //   最高冻结项（当前 = 0.2.1）。不硬编码 id/版本，注册表换代后夹具自动跟随。
+  const guardOldTargetBase = REGISTRY.filter((entry) => entry?.status !== 'primary')
+    .sort((left, right) => left.id.localeCompare(right.id, 'en', { numeric: true }))
+    .filter((entry) => FORWARDED_EVENT_ALLOWLIST.some((event) => !includesSince(EVENT_SINCE.get(event), entry.dsh)))
+    .at(-1) ?? null
+  const guardOldTarget = runGuard(buildTree(mkdtemp('s7-old-target'), { base: guardOldTargetBase ?? FROZEN_HIGHEST, declarations: false }))
+  const oldTargetSkips = guardOldTargetBase === null ? [] : FORWARDED_EVENT_ALLOWLIST
+    .filter((event) => !includesSince(EVENT_SINCE.get(event), guardOldTargetBase.dsh))
   const oldTargetExpected = FORWARDED_EVENT_ALLOWLIST.length - oldTargetSkips.length
   check('guard S7 7a 分代: 高代冻结靶子早于镜像事件 since → 逐项可见 skip（含 since/靶子版本/事件名）且不误红',
-    FROZEN_HIGHEST !== null && EVENT_SINCE.size === FORWARDED_EVENT_ALLOWLIST.length
+    guardOldTargetBase !== null && EVENT_SINCE.size === FORWARDED_EVENT_ALLOWLIST.length
       && oldTargetSkips.length > 0 && guardOldTarget.status === 0
       && oldTargetSkips.every((event) => guardOldTarget.output.includes(
-        `事件 ${event}（since ${EVENT_SINCE.get(event)}）> 靶子宿主版本 ${FROZEN_HIGHEST.dsh}`))
+        `事件 ${event}（since ${EVENT_SINCE.get(event)}）> 靶子宿主版本 ${guardOldTargetBase.dsh}`))
       && guardOldTarget.output.includes(
-        `baseline ${PRIMARY.id} / target ${FROZEN_HIGHEST.dsh} 期望 ${oldTargetExpected}/${FORWARDED_EVENT_ALLOWLIST.length}`),
+        `baseline ${PRIMARY.id} / target ${guardOldTargetBase.dsh} 期望 ${oldTargetExpected}/${FORWARDED_EVENT_ALLOWLIST.length}`),
     { skips: oldTargetSkips, tail: guardOldTarget.output.slice(-1200) })
   //   靶子 0.2.2 + 镜像缺项 ⇒ 精确 FAIL（D1 回归信号）：分代 skip 只能因**靶子代际**成立，
   //   不能因分发形态/基线新而吞掉真实缺项。
