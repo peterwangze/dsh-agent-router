@@ -60,6 +60,13 @@ console.log('ARCH-009 live-host + host-doctor（运行宿主解析 × 三态退�
   check('live-host: POSIX 桌面 asar 路径 → kind=asar（分隔符无关）', posixAsar.kind === 'asar', posixAsar)
   check('live-host: scope 目录 = installDir 的父目录（asar 形态同样成立）',
     winAsar.scopeRoot === 'D:\\app\\dsh\\resources\\app.asar\\dsh\\node_modules\\@deepseek-ai', winAsar.scopeRoot)
+  // ARCH-010 CI 首跑实测：跨格式路径必须同判（POSIX 上 `path.dirname` 对 Windows 路径
+  // 返回 `.` → 断言假红）。两个方向都锁：POSIX 路径在 Windows 上、Windows 路径在 POSIX 上。
+  check('live-host: scope 解析分隔符无关（POSIX 形态 asar 路径的父目录）',
+    posixAsar.scopeRoot === '/opt/dsh/resources/app.asar/dsh/node_modules/@deepseek-ai', posixAsar.scopeRoot)
+  check('live-host: scope 解析分隔符无关（Windows 形态 asar 路径的父目录，任意平台同值）',
+    resolveLiveHost({ DSH_INSTALL_DIR: 'D:\\app\\dsh\\resources\\app.asar\\dsh\\node_modules\\@deepseek-ai\\dsh' }).scopeRoot
+      === 'D:\\app\\dsh\\resources\\app.asar\\dsh\\node_modules\\@deepseek-ai')
 
   // 合成真实目录树（不依赖本机安装）：可读 / 不可读两形态。
   const sandbox = mkdtempSync(join(tmpdir(), 'dsh-live-host-'))

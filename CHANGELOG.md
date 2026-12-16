@@ -28,6 +28,9 @@
   - 新增 `subagentSpawnApiOf`（`start` / `activation-only` / `none` 三态）；agent 委派在非 `start` 时给出**精确成因**（点名缺的 API 与真实可用面）并上行 `capability-missing` 诊断，不再用「subagent 服务不可用」掩盖方法缺失。功能按宿主激活模型重写另立 ARCH-011。
 - **ARCH-010 轴④｜两代形状可本地调测**
   - 各套件新增 0.3.0 形状臂：能力绑定首选/兜底/双缺三态、镜像 parity、浏览器包 0.3.0 渲染路径、wire schema 解析单点 6 例；`DSH_HOST_SOURCE` 双代际跑契约（0.3.0 树 175 断言 / 0.2.2-rc.5 树 162 断言）。
+- **ARCH-010 发布前 CI 首跑修复（P1，POSIX 专项）**
+  - `lib/host-abi/live-host.js` 的 `scopeRoot` 原用 `node:path.dirname` 计算——该函数按**本机**分隔符解析，Linux 上对 Windows 形态 `DSH_INSTALL_DIR` 返回 `.`，`tests/host-doctor.mjs` 的跨格式断言在 ubuntu 上假红（CI 首跑 5 个门控 job 全红，本机 Windows 全绿——典型的平台相关盲区）。
+  - 修法：改为分隔符无关的两格式解析单点（`dirnamePortable`），并新增两条反向断言（POSIX 形态 / Windows 形态父目录在任意平台同值），使该判据不再依赖运行平台。
 
 ### 验证
 
