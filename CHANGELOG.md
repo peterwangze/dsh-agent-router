@@ -31,6 +31,7 @@
 - **ARCH-010 发布前 CI 首跑修复（P1，POSIX 专项）**
   - `lib/host-abi/live-host.js` 的 `scopeRoot` 原用 `node:path.dirname` 计算——该函数按**本机**分隔符解析，Linux 上对 Windows 形态 `DSH_INSTALL_DIR` 返回 `.`，`tests/host-doctor.mjs` 的跨格式断言在 ubuntu 上假红（CI 首跑 5 个门控 job 全红，本机 Windows 全绿——典型的平台相关盲区）。
   - 修法：改为分隔符无关的两格式解析单点（`dirnamePortable`），并新增两条反向断言（POSIX 形态 / Windows 形态父目录在任意平台同值），使该判据不再依赖运行平台。
+  - 同批第二次 CI 首跑（0.3.0 基线 job）：`host-contract` S9b 的 `message-source-no-catch-all` 锚在 npm 形态 0.3.0 树上假红——该构建把 `MessageSourceMap` 的 doc 注释从 `message.d.ts:94` 后移到 `:121`（`MessageSourceMap` 声明在 `:125`），而单源行锚仍是 0.2.1 实读的 `:94-99`，窗口 88-100 覆盖不到；本机 asar 树无该 `.d.ts`（锚记「不可验」）故本地看不出来。修法：该锚补 `fallbackSymbol` 内容符号候选（ARCH-007 D4 同族），0.3.0 走 `:125 ±6` 窗口命中并打可见漂移 note，0.2.x 仍在 `:94` 命中不漂移；两条内容模式照旧必须全部在场。复跑：npm 形态 0.3.0 树 160 断言全绿、0.2.1 树命中不漂移、asar 0.3.0 树 175 断言 5 skip。
 
 ### 验证
 

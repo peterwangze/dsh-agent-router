@@ -1860,7 +1860,13 @@ console.log('S9 插件名单源守卫（FIX-055 P3-2）+ 宿主锚守卫（FIX-0
       // prestep 注释单源行是 0.2.1 实读；宿主内部布局变化时按**内容符号**定位候选窗口。
       // 仍要求同一 `function source(message)` 内两项内容模式逐字在位；符号/模式缺失照旧红。
       fallbackSymbol: /^function source\(message\)/ },
-    { id: 'message-source-no-catch-all', package: 'dsh-llm', file: 'lib/types/message.d.ts', line: prestepAnchorLines.messageSource, window: 6, face: 'MessageSourceMap 无 catch-all plugin kind 声明', patterns: [/no shared catch-all/, /`plugin` kind/] },
+    // ARCH-010 CI 首跑实测：0.3.0 的 npm 构建把这段 doc 注释整体后移到 :121（`MessageSourceMap`
+    // 声明在 :125），而 `lib/prestep.js` 的单源行锚仍是 0.2.1-rc.2 实读的 :94-99——窗口 88-100
+    // 覆盖不到，ubuntu/CI 的 0.3.0 基线 job 因此假红（本机 asar 树缺该 `.d.ts`，锚记 skip，看不出来）。
+    // `fallbackSymbol` 按**内容符号**定位（ARCH-007 D4 同族手法），两代布局都由同一判据承担：
+    // 内容模式仍须全部在场，真删除/真改名照旧红，漂移只打可见 note。
+    { id: 'message-source-no-catch-all', package: 'dsh-llm', file: 'lib/types/message.d.ts', line: prestepAnchorLines.messageSource, window: 6, face: 'MessageSourceMap 无 catch-all plugin kind 声明', patterns: [/no shared catch-all/, /`plugin` kind/],
+      fallbackSymbol: /^export interface MessageSourceMap\b/ },
   ]
   const ANCHOR_SINCE = '0.2.1'
   if (!baselineIncludes(ANCHOR_SINCE)) {
