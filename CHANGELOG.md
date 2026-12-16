@@ -3,7 +3,7 @@
 > dsh-agent-router 的版本变更记录。格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/)，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 > 内部注解（提交号 / EV 编号）供追溯，用户可忽略。
 
-## v0.9.0 — 2026-12-15
+## v0.9.0 — 2026-12-16
 
 ### 摘要
 
@@ -17,7 +17,7 @@
 - **ARCH-010 D2｜模型目录远程面落点迁移（P1，能力面）**
   - 0.3.0 `remote.session` 移除 5 个方法（`modelCatalog` / `initializeDefaultModel` / `canOpenWorkspacePath` / `openWorkspacePath` / `workspacePathApplications`），模型目录迁到新命名空间 `remote.models.catalog()`。
   - 新增 `CLIENT_REMOTE_CAPABILITIES`（能力 → 候选落点表：`modelCatalog` → `models.catalog`（0.3.0+） / `session.modelCatalog`（≤0.2.2））+ `resolveRemoteBinding`（候选序首个可用者胜，`tried` 记录每个候选的失败形态）+ `probeRemoteCapability`（健康面按**能力名**报告，`detail` = 实际绑定落点）。`api.llm.models` 改经绑定解析；双落点皆缺时返回 `host-face-missing` 信封并在消息里列出候选失败清单，**不再静默返回空目录**。
-  - `remote.models` **不写入** 静态 `inject`/`FIBER_INJECT`（0.2.x 无该命名空间，静态声明即装载期缺面）——只用 `ctx.get` 机会式解析（宿主注入门控下 `remote` 命名空间已声明，子服务可直接解析）。
+  - `remote.models` **不写入** 静态 `inject`/`FIBER_INJECT`（0.2.x 无该命名空间，静态声明即装载期缺面）——只用 `ctx.get`（`ctx.remote` 属性兜底）机会式解析（宿主注入门控下 `remote` 命名空间已声明，子服务可直接解析）。
   - 浏览器包 `lib/client.js` 与 `tests/served-client.js` 同源镜像（逐字节一致守卫在案）。
 - **ARCH-010 D3｜wire schema 符号候选组（P1，两代判据同码）**
   - 新增 `resolveWireSchemaFace(source, face, spec)`：面 → 候选符号组（`models_catalog_result` / `session_modelCatalog_result`），全 miss 返回 `block: null` + `tried`，不在调用点重复实现。
@@ -38,7 +38,7 @@
 
 ### 破坏性变更
 
-- 无公开 API / 用户配置项 / 存储格式变更。声明面**放宽**（同 minor 新构建可装载，协商态为 `compatible-unknown` 黄态）；`subagents` 委派失败文案变更（更精确，agent 类型功能本身仍不可用，见 ARCH-011）。
+- 无公开 API / 用户配置项 / 存储格式变更。`devDependencies` 仍为 `^0.2.0-rc.2` 系（仅本地测试树，不随包分发）。声明面**放宽**（同 minor 新构建可装载，协商态为 `compatible-unknown` 黄态）；`subagents` 委派失败文案变更（更精确，agent 类型功能本身仍不可用，见 ARCH-011）。
 
 ## v0.8.3 — 2026-11-19
 

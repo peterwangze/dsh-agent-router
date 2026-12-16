@@ -130,7 +130,7 @@ const includesSince = (since, version) => {
   const [a, b] = [versionTripleOf(since), versionTripleOf(version)]
   return a[0] < b[0] || (a[0] === b[0] && (a[1] < b[1] || (a[1] === b[1] && a[2] <= b[2])))
 }
-/** 最高冻结档案项（当前 = 0.2.1；不硬编码 id——注册表换代后夹具自动跟随）。 */
+/** 最高冻结档案项（按注册表条件筛选，不硬编码 id/版本——注册表换代后夹具自动跟随）。 */
 const FROZEN_HIGHEST = REGISTRY.filter((entry) => entry?.status !== 'primary')
   .sort((left, right) => left.id.localeCompare(right.id, 'en', { numeric: true })).at(-1) ?? null
 

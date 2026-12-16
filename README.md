@@ -4,7 +4,7 @@
 >
 > DeepSeek Harness（DSH）多模型路由插件：为任意 DSH 主 agent 挂载专业 agent 目录——**Agent 预设与 subagent 默认模型**、**专业 Agent 配置与自动路由**、**ChatGPT 订阅登录 + 主模型调用**三大主要功能，按任务自动路由到带独立模型的视觉、图片生成、翻译、语音、子代理等专业 agent，扩展主 agent 的能力边界。
 
-[![version](https://img.shields.io/badge/version-v0.8.3-blue)](https://github.com/peterwangze/dsh-agent-router/releases)
+[![version](https://img.shields.io/badge/version-v0.9.0-blue)](https://github.com/peterwangze/dsh-agent-router/releases)
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ## 项目目标
@@ -14,7 +14,7 @@
 ## 特性
 
 - 🎯 **Agent 预设默认模型**：按 DSH 预设粒度配置主 Agent 与 subagent 的默认模型——新会话/切换预设即时跟随显示（打开即显示，无需先发消息）；会话内手动选择永远优先（用户主权）；subagent 未配置跟随主 Agent 当前模型（含会话内手动切换，不固化为预设配置值）；未配置的预设完全遵循 DSH 现行规则（零行为变化）
-- 🧭 **专业 Agent 配置（核心）**：五种执行通路（chat 远端模型 / agent 完整子代理 / cli 无头 CLI 子代理 / image 图片生成 / speech 语音转写）+ 自定义能力标签自动路由；每个 agent 独立服务商与模型，未配置自动复用主 agent 模型
+- 🧭 **专业 Agent 配置（核心）**：五种执行通路（chat 远端模型 / agent 完整子代理 / cli 无头 CLI 子代理 / image 图片生成 / speech 语音转写）+ 自定义能力标签自动路由；每个 agent 独立服务商与模型，未配置自动复用主 agent 模型。**注：`agent` 类型当前不可用**——宿主 0.2.2 / 0.3.0 的 `subagents` 服务只提供 `startActivation`、没有旧式 `start(backend, spec)`，选中该类型时插件给出精确错误并记 `capability-missing` 诊断；chat / cli / image / speech 类型不受影响（重写计划 ARCH-011）
 - 🔑 **ChatGPT 订阅登录 + 主模型调用**：ChatGPT 订阅经官方 Codex OAuth 通路一键授权登录；v0.4.1 起订阅模型可直接作为主模型——经宿主官方 openai-codex 路由，模型选择器直接可选 gpt-5.6 系列订阅模型组，OAuth token 由插件自动注入刷新（订阅卡可随时切回「插件内置」通路）；订阅生图——draw 类 agent 绑定订阅账号即可出图（gpt-image 系模型透传）
 - 🖼 **多模态任务路由**：图片识别（OCR、截图、图表）、图片生成、语音转写；`files` 参数按能力分发——图片内联注入、文本内联、任意文件交给 agent / cli 类型子代理读取
 - 💬 **对话框图片能力**：启用视觉类专业 agent（能力标签含 `image`）后，输入框出现「添加图片」按钮——附件图片进入原生草稿栏随消息原生发送，会话日志保留原件（界面原生显示）；插件在 system 层注入路由提示，主 agent 按需调用 route_agent（`includeImages` 把最近消息的图片转发给视觉 agent，自动附带主会话最近上下文，截图真正成为对话上下文的一部分）；生成图片经插件同源画布直达显示（v0.4.1 起：`/router-assets/` 内容寻址同源路由，不再依赖宿主附件通道；route_agent 工具卡默认折叠、输入区 🖼 按钮汇总会话产物；纯插件机制：带图轮始终由主模型应答，纯文本主模型全程不接触图片字节）
@@ -27,7 +27,7 @@
 
 ### 方式一（推荐）：dsh plugin 标准管理
 
-前置要求：DSH ≥ **0.2.0-rc.2**（声明面支持范围下限；声明面按代际并集支持 0.2.0 / 0.2.1 / 0.2.2 三代，实测主基线 `0.2.2-rc.1`，见下「宿主兼容性」支持基线集表；`dsh plugin` 命令自 0.1.1-rc.2 起提供）+ [pnpm](https://pnpm.io/)（宿主插件管理以 pnpm 拉起安装）。
+前置要求：DSH ≥ **0.2.0-rc.2**（声明面支持范围下限；声明面按代际并集支持 0.2.0 / 0.2.1 / 0.2.2 / 0.3.0 四代，主基线 `0.3.0`、实测构建 `0.3.0-rc.2`，见下「宿主兼容性」支持基线集表；`dsh plugin` 命令自 0.1.1-rc.2 起提供）+ [pnpm](https://pnpm.io/)（宿主插件管理以 pnpm 拉起安装）。
 
 **在线安装**（插件未发布 npm registry，走 GitHub git 源）：
 
@@ -38,19 +38,19 @@
 
 **离线安装**（发行包为 npm pack 形态——解压出 `package/` 目录）：
 
-1. 下载发行包：[dsh-agent-router-0.8.3.tar.gz](https://github.com/peterwangze/dsh-agent-router/releases/download/v0.8.3/dsh-agent-router-0.8.3.tar.gz)
+1. 下载发行包：[dsh-agent-router-0.9.0.tgz](https://github.com/peterwangze/dsh-agent-router/releases/download/v0.9.0/dsh-agent-router-0.9.0.tgz)
 2. 解压并进入包目录：
 
 ```powershell
 # Windows（PowerShell）
-tar -xzf dsh-agent-router-0.8.3.tar.gz
+tar -xzf dsh-agent-router-0.9.0.tgz
 cd package
 dsh plugin --profile web add file:./
 ```
 
 ```sh
 # macOS / Linux
-tar -xzf dsh-agent-router-0.8.3.tar.gz
+tar -xzf dsh-agent-router-0.9.0.tgz
 cd package
 npx @deepseek-ai/dsh plugin --profile web add file:./
 ```
@@ -79,23 +79,23 @@ npx @deepseek-ai/dsh plugin --profile web add file:./
 
 安装脚本自动完成：克隆源码 → 链接到 `~/.dsh/profiles/node_modules/` → 在 `profiles/web/cordis.patch.yml` 写入宿主行（幂等，可重复执行）。完成后**重启 DSH** 即可。
 
-固定版本：把命令中的 `main` 换成版本号，如 `v0.8.3`。
+固定版本：把命令中的 `main` 换成版本号，如 `v0.9.0`。
 
 #### 离线安装
 
-1. 下载发行包：[dsh-agent-router-0.8.3.tar.gz](https://github.com/peterwangze/dsh-agent-router/releases/download/v0.8.3/dsh-agent-router-0.8.3.tar.gz)
+1. 下载发行包：[dsh-agent-router-0.9.0.tgz](https://github.com/peterwangze/dsh-agent-router/releases/download/v0.9.0/dsh-agent-router-0.9.0.tgz)
 2. 解压并进入包目录（npm pack 形态，目录名为 `package`）：
 
 ```powershell
 # Windows
-tar -xzf dsh-agent-router-0.8.3.tar.gz
+tar -xzf dsh-agent-router-0.9.0.tgz
 cd package
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -LocalPath .
 ```
 
 ```sh
 # macOS / Linux
-tar -xzf dsh-agent-router-0.8.3.tar.gz
+tar -xzf dsh-agent-router-0.9.0.tgz
 cd package
 ./install.sh --local .
 ```
@@ -127,7 +127,7 @@ cd package
 ```text
 请帮我在 DeepSeek Harness 上安装「dsh-agent-router」多模型路由插件：
 
-1. 确认前置条件：DeepSeek Harness ≥ 0.2.0-rc.2（声明面支持范围下限；声明面按代际并集支持 0.2.0 / 0.2.1 / 0.2.2 三代，实测主基线 `0.2.2-rc.1`）、本机已安装 pnpm。
+1. 确认前置条件：DeepSeek Harness ≥ 0.2.0-rc.2（声明面支持范围下限；声明面按代际并集支持 0.2.0 / 0.2.1 / 0.2.2 / 0.3.0 四代，主基线 `0.3.0`、实测构建 `0.3.0-rc.2`）、本机已安装 pnpm。
 2. 在终端执行标准管理命令（npx 形态最通用，Windows / macOS / Linux 一致）：
    npx @deepseek-ai/dsh plugin --profile web add github:peterwangze/dsh-agent-router
 3. 等待命令执行完成，确认输出无报错（pnpm 会自动安装插件依赖）。
@@ -268,8 +268,8 @@ node scripts/host-doctor.mjs    # 一条命令核验**运行宿主**（ARCH-009�
 - **能覆盖**：全部可在 Node 内静态/桩驱动执行的套件（契约快照、声明面比对、消费点守卫、事件白名单、域行为判别）——与本地同一条门控命令（启动行区分独立套件与 runner 模块）。
 - **在 ubuntu-latest 上会 skip 的断言**（打印可见 skip、不失败）：① `host-contract.mjs` 的 S3 宿主侧包表半边与 S7 增强靶子组（CI 无宿主 checkout）——其余 **71 条**静态断言照跑（宿主不可达侧；宿主可达侧 **82 条**——FIX-037 R1 计数更新），宿主靶子不可达记 `--  skipped`（靶子可达时另打印关键包版本一致性判据，≠ `HOST_BASELINE` → 告警 + skip）；② `smoke.mjs` 的 install.ps1 解析（探测 `powershell`/`pwsh`，两者皆无则打印 skip 原因；Ubuntu 运行器预期自带 PowerShell 7，该平台事实以 CI 首跑日志确认）；③ `install-entry.mjs` 的在线/离线命令臂按可用宿主择一（ubuntu 走 `sh`+`curl` 与 `pwsh` 臂）。**FIX-038 平台适用性判据（非适用平台记可见 skip，禁静默通过）**：`install-entry.mjs` 的 3 条 `-File` 离线臂（`offline install (-File) succeeds/idempotent`、`bare-source install (-File) …`、`real node_modules dir left untouched (-File)`——`install.ps1` 自述 Windows 专属入口，离线臂依赖 junction / robocopy / 反斜杠子路径）**仅在 win32 执行**（**FIX-040 P2-2 起 `smoke.mjs` 的 `cli invocation cmd shim` 已平台中立化**：`resolveCliInvocation` 增可选平台判据注入参（默认实机、行为零变化），断言显式传 `'win32'` 驱动 ⇒ 全平台恒跑，并新增注入 `'linux'` 的反向旁路臂）；POSIX 对偶覆盖按臂分列（仅陈述实际成立范围）——§6（`-File` 离线安装）与 §6c（裸源码依赖链接）在 `sh` 可用时由 `install.sh` 臂承担（断言未删除），**§6d（自带真实 `node_modules` 不得改动）无 POSIX 对照臂**（`install.sh` 的「源码自带依赖目录：…（跳过依赖链接）」分支与 `LINKED=0` 拷贝回退护栏同载该数据保护语义却零判别测试 = 已知覆盖缺口，台账候选；**锚形 = 符号名 / 代码串 + 文件**——FIX-040 起不再写死行号）。**这些 skip 行不再只在套件内可见**：`run-all` 汇总回显 `#SKIP | <原行>` 与 `#SKIP n (套件×条数)`（FIX-037 ①）——CI 日志可直接判定被跳过的断言；单宿主探针失败同样打印 `skip … (probe failed: …)`，该臂不静默消失。**预期内的 skip（非缺陷，FIX-037 P2-3/R1 口径 + FIX-038 扩表 + FIX-040 收口，按环境分列）**：**ubuntu 正常态 = `#SKIP 6 (host-contract.mjs×2, smoke.mjs×4)`（预期值——修复后首跑前尚未实测，以首跑日志逐行复核）**——host-contract 在 CI 必然无宿主（无 `DSH_HOST_SOURCE`/`DSH_HOST_PACKAGES`，Linux 无 `LOCALAPPDATA`）⇒ S3 半边 + S7 组 2 条，smoke 4 条 = `install.ps1 parses (powershell)` 探针臂 1 条（5.1 仅 Windows 存在，**同一断言由 pwsh 臂完整执行**，≠ 断言被跳过）+ FIX-038 遗留 `-File` 离线臂 3 条；**属 Windows 侧、不计入 ubuntu 的 skip 来源**：`POSIX online checks`（触发条件 = `sh`/`curl` 均不可探；ubuntu 运行器自带 sh+curl ⇒ 该臂照跑不跳）、win32 侧 `0o600` 可见 skip（ubuntu 照常执行）、`.cmd` shim（FIX-040 P2-2 起全平台恒跑）；**Windows 本地正常态 = `#SKIP 6 (host-contract.mjs×4, smoke.mjs×2)`（ARCH-009 本机实测：host-contract 4 条 = S3/S7 靶子树 `0.2.1-rc.2` 告警 1 条 + 2 项 `0.2.2` 新事件可见 skip + **「靶子 ≠ 运行宿主」披露 1 条**（桌面 asar 运行宿主不可遍历时恒在场）；smoke 2 条 = install-entry 的 `POSIX online checks` 1 条 + smoke 的 `0o600` 可见 skip 1 条）**。判据取**相对基线增量**：出现新增 skip 来源或断言数下降才需研判（绝对值随平台组合变化，不作为告警依据）。
 - **必须 Windows 本地跑（CI 不覆盖）**：Windows PowerShell 5.1 解析/执行臂（`install.ps1` + `install-entry` 的 5.1 online/offline 命令）、**目录 link 语义的 win32 半边**（win32 junction——`install.ps1` 的 `-File` 离线安装臂按此判据平台门控：非 win32 记可见 skip，不再以失败/崩溃形态出现；**按臂分列，FIX-040 如实化**：其 POSIX 半边（symlink）实为 CI 已覆盖——`sh` 可用时 `install-entry` 的 `sh --local` 臂在 ubuntu 首跑日志中已执行，run 34696694673 的失败点在其后 §6c 的 `lstatSync` 裸抛；CI 真正不覆盖的是 win32 junction 半边与 §6d 对偶臂）、宿主运行时装配与 fiber inject 面就绪时序、GUI 渲染与设置页交互、OAuth 真实端点登录流、CLI 子代理真机执行。这些仍由真机手工验收 + 设置页诊断面板（`router/hostFaceDiagnostics`：宿主版本 + 面健康 + 诊断环形）兜底。对称面：smoke 的 POSIX 文件权限断言（0o600）仅在非 win32 平台执行（**FIX-040 起 win32 侧为可见 skip，非静默消失**）。
-- **宿主代际与门控基线须匹配（ARCH-007 起）**：主基线 = `0.2.2`（声明面并集同时覆盖 `0.2.0` / `0.2.1`）。本机 npm-global 宿主树是 `0.2.1-rc.2`（28 项事件）；默认门控（primary `0.2.2`）下 `host-contract` S3/S7 按**靶子树 package.json 实读版本**派生期望，target≠baseline 告警 + 2 项 `0.2.2` 新事件以 `#SKIP` 可见跳过（本仓实测 27 套件全绿、`#SKIP 6`），不静默判过。让靶子与基线一致的跑法：`DSH_BASELINE=0.2.1 node tests/run-all.mjs`（`#SKIP 4`）；或具备 **npm 形态** `0.2.2` 宿主树时用 `DSH_HOST_SOURCE` 指向该树跑 primary 口径。桌面 `0.2.2-rc.1` 的 asar 解出树整树无 `.d.ts`，只用于分发形态 / 事件面取证，不足以支撑 S2 的声明面符号锚。
-- 宿主依赖在 CI 的解析：`lib/` 的宿主包 import **全部收敛到 `lib/host-abi/host-imports.js` 一个出口**（S10 静态守卫；其余 `lib/**` 零 `@deepseek-ai/*` 裸 import），这些包声明为 `peerDependencies`，运行时由宿主的运行时替换层路由到宿主自身副本——插件侧**不再持有**宿主包副本（v0.7.0 前它们在 `dependencies`，正是桌面端启动故障的根因，见「宿主兼容性（实测基线）」节的 P0 纪律）。本仓 `node_modules` 由 `devDependencies`（同 5 包）供给，故冻结锁文件安装即可跑通全量网。
+- **宿主代际与门控基线须匹配（ARCH-007 起）**：主基线 = `0.3.0`（声明面并集同时覆盖 `0.2.0` / `0.2.1` / `0.2.2`）。本机 npm-global 宿主树是 `0.2.1-rc.2`（旧代）；运行宿主为桌面 `0.3.0-rc.2`；默认门控（primary `0.3.0`）下 `host-contract` S3/S7 按**靶子树 package.json 实读版本**派生期望，target≠baseline 告警 + 靶子树缺的新增事件/符号以 `#SKIP` 可见跳过（本仓 Windows 实测 27 套件 + 4 runner 全绿、`#SKIP 8` = host-contract.mjs×6 + smoke.mjs×2），不静默判过。让靶子与基线一致的跑法：`DSH_BASELINE=0.2.1 node tests/run-all.mjs`（`#SKIP 4`）；或具备 0.3.0 宿主树时用 `DSH_HOST_SOURCE` 指向该树跑 primary 口径（桌面 asar 抽取树 `.inspect-host/live-host` 即此用法，实测 175 断言 / 5 skip）。桌面 asar 解出树整树无 `.d.ts`，只用于分发形态 / 事件面取证，不足以支撑 S2 的声明面符号锚。
+- 宿主依赖在 CI 的解析：`lib/` 的宿主包 import **全部收敛到 `lib/host-abi/host-imports.js` 一个出口**（S10 静态守卫；其余 `lib/**` 零 `@deepseek-ai/*` 裸 import），这些包声明为 `peerDependencies`，运行时由宿主的运行时替换层路由到宿主自身副本——插件侧**不再持有**宿主包副本（v0.7.0 前它们在 `dependencies`，正是桌面端启动故障的根因，见「宿主兼容性（实测基线）」节的 P0 纪律）。本仓 `node_modules` 由 `devDependencies`（同 5 包，仍为 `^0.2.0-rc.2` 系本地测试树——不随包分发，运行宿主实读走 `DSH_HOST_SOURCE` / `host-doctor`）供给，故冻结锁文件安装即可跑通全量网。
 
 ### 隔离 worktree 验证规矩（EV-178 事故教训）
 
