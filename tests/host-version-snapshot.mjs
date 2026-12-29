@@ -7,7 +7,7 @@
  * 复活已消亡包的注入死行）→ 本测试必红。
  *
  * 实测基线（ARCH-005 R0 起为**多基线档案**，见下方 HOST_BASELINE_REGISTRY；ARCH-007
- * 刷新至四档案，ARCH-010 追加 0.3.0 → 五档案）：
+ * 刷新至四档案，ARCH-010 追加 0.3.0、ARCH-012 追加 0.4.0 → 六档案）：
  * - 0.1.5（frozen）：dsh 0.1.5-rc.1 / dsh-* 0.1.5-rc.2 / cordis 4.0.2 / schemastery 3.18.2
  *   （2026-09-12 机核；仅作档案承载，低于声明范围下界，不参与声明面覆盖判据）
  * - 0.2.0（frozen）：dsh 与全部 dsh-* 0.2.0-rc.2 / cordis 4.0.5 / schemastery 3.18.5
@@ -16,7 +16,7 @@
  * - 0.2.1（frozen）：dsh 与全部 dsh-* 0.2.1-rc.2 / cordis 4.0.5 / schemastery 3.18.5
  *   （npm 全局树实读 2026-10-20；ARCH-006 的主基线，ARCH-007 起随 0.2.2 登记降档
  *   frozen——并集里仍保留其独立区间，支持面不缩）
- * - 0.2.2（primary）：dsh 与全部 dsh-* 0.2.2-rc.1 / cordis 4.1.0 / schemastery 3.19.0
+ * - 0.2.2（frozen，ARCH-007 时曾为 primary）：dsh 与全部 dsh-* 0.2.2-rc.1 / cordis 4.1.0 / schemastery 3.19.0
  *   （2026-11-07 桌面宿主 `D:\app\dsh\resources\app.asar` 实读：FileVersion
  *   `0.2.2-rc.1`，内部 331 个 `@deepseek-ai` 包版本全为 `0.2.2-rc.1`；
  *   声明面 diff：events 28→30 纯增量，其余为版本号加法；该分发形态的客户端
@@ -83,19 +83,33 @@ const ROOT_DIR = join(dirname(fileURLToPath(import.meta.url)), '..')
 // 0.2.1（frozen）：ARCH-006 主基线（npm 全局树实读，2026-10-20；0.2.1-rc.2；
 //   cordis/schemastery 4.0.5 / 3.18.5），ARCH-007 随 0.2.2 升格降档 frozen；并集中
 //   保留其独立区间（支持面不因降档收缩）。
-// 0.2.2（primary）：桌面宿主 `D:\app\dsh\resources\app.asar` 实读（2026-11-07）——
+// 0.2.2（frozen；ARCH-007 时曾为 primary）：桌面宿主 `D:\app\dsh\resources\app.asar` 实读（2026-11-07）——
 //   FileVersion 0.2.2-rc.1，内部 331 个 @deepseek-ai 包全为 0.2.2-rc.1，
 //   cordis/schemastery 4.1.0 / 3.19.0；客户端包零 .d.ts（D3 另案）。
 //   ARCH-009（2026-11-19）追加同代实测构建 0.2.2-rc.5（app.asar 209,083,008 B /
 //   338 包 / 全系 0.2.2-rc.5 / cordis 4.1.0 / schemastery 3.19.0）——核验结论
 //   additive-only（形状锚零 miss、转发事件宿主 +1、credentials.describe +masked、
 //   包表 9 项同代推进）；`verified` 集合是运行面协商态 matched 的判据面。
-// 0.3.0（primary，ARCH-010，2026-12-15）：运行中桌面宿主 `cordis_inspect`
+// 0.3.0（frozen，ARCH-010，2026-12-15）：运行中桌面宿主 `cordis_inspect`
 //   Runtime.getVersion 实读 0.3.0-rc.2；`app.asar` 内 397 个 @deepseek-ai 包
 //   全系 0.3.0-rc.2，cordis/schemastery 4.2.0 / 3.20.0。**真实断代**（不是补丁
 //   推进）：`remote.session.modelCatalog` 移除 → `remote.models.catalog`
 //   （v0.2.3-alpha.3 升级指南「更新模型目录与默认模型调用」）；故新开档案而非
-//   追加 verified。0.2.2 随之降档 frozen。
+//   追加 verified。ARCH-012（2026-12-29）随 0.4.0 升 primary 降档 frozen——
+//   其段上界按 frozen 策略收紧为 `<0.3.1-0`（0.3.1-rc.x 不在声明面内）。
+// 0.4.0（primary，ARCH-012，2026-12-29）：运行中桌面宿主 `cordis_inspect`
+//   Runtime.getVersion 实读 0.4.0-rc.1；桌面 `app.asar`（248,395,180 B）内
+//   392 个 @deepseek-ai 包（384 个为 0.4.0-rc.1，其余为第三方版本号格式包），
+//   全系 `dsh-*` = 0.4.0-rc.1，cordis 4.3.0 / schemastery 3.21.0。审计结论 =
+//   **minor 级演进、消费面零断点**：客户端能力落点 `models.catalog` /
+//   `llm.listProviders` / `settings.describe` / `credentials.describe` /
+//   `agentPresets.list` 与 wire schema 顶层字段均仍在位（仅 +additive 字段
+//   `auxiliarySlots` / `auxiliaryAutomatic` / `masked`）；服务端 11 个 ctx-
+//   service、11 个 dsh-* 包、5 个 dsh-* import 符号 + schemastery z 全部仍在；10 个消费事件仍在（4 个 scoped + 6 个转发）。
+//   跨代移除面（`session.page` / `session.search` / `agent/request-error` /
+//   `createAgent` / `resume` / `createFromData` 合并为 `start`、`agentCarrier` /
+//   部分 subagent 结构化输出符号）**本插件未消费**。详见
+//   `.governance/arch-012-host-0.4.0-compatibility.md`。
 // 本档案 = 唯一事实源（ARCH-005 R3 起 tests/host-contract.mjs 亦经文本提取消费本注册表
 // ——无第二份版本常量，提取/选择失败即红；「双份常量机器锁定」纪律（F-J）随之退役为
 // 「单份常量 + 提取判据」）。
@@ -107,7 +121,8 @@ const HOST_BASELINE_REGISTRY = Object.freeze([
   { id: '0.2.0', status: 'frozen', dsh: '0.2.0-rc.2', dshPackages: '0.2.0-rc.2', cordis: '4.0.5', schemastery: '3.18.5', verified: ['0.2.0-rc.2'] },
   { id: '0.2.1', status: 'frozen', dsh: '0.2.1-rc.2', dshPackages: '0.2.1-rc.2', cordis: '4.0.5', schemastery: '3.18.5', verified: ['0.2.1-rc.2'] },
   { id: '0.2.2', status: 'frozen', dsh: '0.2.2-rc.1', dshPackages: '0.2.2-rc.1', cordis: '4.1.0', schemastery: '3.19.0', verified: ['0.2.2-rc.1', '0.2.2-rc.5'] },
-  { id: '0.3.0', status: 'primary', dsh: '0.3.0-rc.2', dshPackages: '0.3.0-rc.2', cordis: '4.2.0', schemastery: '3.20.0', verified: ['0.3.0-rc.2'] },
+  { id: '0.3.0', status: 'frozen', dsh: '0.3.0-rc.2', dshPackages: '0.3.0-rc.2', cordis: '4.2.0', schemastery: '3.20.0', verified: ['0.3.0-rc.2'] },
+  { id: '0.4.0', status: 'primary', dsh: '0.4.0-rc.1', dshPackages: '0.4.0-rc.1', cordis: '4.3.0', schemastery: '3.21.0', verified: ['0.4.0-rc.1'] },
 ])
 /** 主基线项（唯一 primary；档案完整性断言在下方 section 0 锁定）。 */
 const HOST_BASELINE = Object.freeze(HOST_BASELINE_REGISTRY.find((entry) => entry.status === 'primary'))
@@ -127,10 +142,10 @@ const SELECTED_BASELINE = DSH_BASELINE_RAW === ''
 
 /**
  * 声明面 dsh 范围（ARCH-007 D5）：**显式逐代并集**，`engines.dsh` 与 11 个
- * `dsh-*` peer 逐字相同。三个区间 = 三个支持代际（0.2.0 / 0.2.1 / 0.2.2）；
+ * `dsh-*` peer 逐字相同。区间段数 = 注册表支持代际数（2026-12-29 为五代：0.2.0 / 0.2.1 / 0.2.2 / 0.3.0 / 0.4.0），逐段上下界由档案项与其 status 推导；
  * 0.1.5 档案低于声明下界，不入范围。成因/维护规则见 §0 的结构断言注释。
  */
-const DECLARED_DSH_RANGE = '>=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.1 <0.2.2-0 || >=0.2.2-rc.1 <0.2.3-0 || >=0.3.0-rc.1 <0.4.0-0'
+const DECLARED_DSH_RANGE = '>=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.1 <0.2.2-0 || >=0.2.2-rc.1 <0.2.3-0 || >=0.3.0-rc.1 <0.3.1-0 || >=0.4.0-rc.1 <0.5.0-0'
 
 /** 声明范围下界（= 首个被声明支持的代际的 dshPackages；新增代际不得低于此值）。 */
 const DECLARED_RANGE_FLOOR = '0.2.0-rc.2'
@@ -430,9 +445,10 @@ check(`stock satisfies: every verified build of every supported baseline ∈ dec
   verifiedOutOfRange.length === 0)
 
 // ── 0c. 负例：范围外的代际/版本必须拒绝（防范围被放宽成"什么都满足"）───────
-// ARCH-010：0.3 代升 primary 后其段上界推到下一 minor ⇒ 0.3.0 由「负例」转「正例」；
-// 跨 minor（0.4.0 起）成为新的负例面。frozen 段仍按下一 patch 封闭（0.2.3 仍拒）。
-for (const version of ['0.2.3-0', '0.2.3', '0.4.0-0', '0.4.0-rc.1', '0.4.0', '0.1.5-rc.2', '0.2.1-alpha.5']) {
+// ARCH-012：0.4 代升 primary 后其段上界推到下一 minor（<0.5.0-0）⇒ 0.4.0-rc.1 由
+// 「负例」转「正例」；跨 minor（0.5.0 起）成为新的负例面。0.3.0 降 frozen 后其段
+// 上界按 frozen 策略收紧为 <0.3.1-0 ⇒ 0.3.1-rc.1 也是负例（见 0d 的推导锁）。
+for (const version of ['0.2.3-0', '0.2.3', '0.3.1-0', '0.3.1-rc.1', '0.5.0-0', '0.5.0-rc.1', '0.5.0', '0.1.5-rc.2', '0.2.1-alpha.5']) {
   check(`stock satisfies: out-of-scope ${version} is NOT in the declared union`, satisfiesDeclaredRange(DECLARED_DSH_RANGE, version) === false)
 }
 

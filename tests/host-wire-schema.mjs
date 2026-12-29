@@ -157,6 +157,9 @@ console.log('ARCH-009 wire-schema：宿主 wire schema 读取单点（排版无�
     { label: 'desktop asar 0.2.2-rc.5（压缩排版）', path: join(ROOT_DIR, '.inspect-host', 'host-asar-0.2.2-rc.5', 'dsh-api-remotes', 'lib', 'client.js') },
     // ARCH-010：现网运行宿主（0.3.0-rc.2）——模型目录换落点，候选组解析必须仍能读到同一字段面。
     { label: 'desktop asar 0.3.0-rc.2（换落点）', path: join(ROOT_DIR, '.inspect-host', 'live-host', 'node_modules', '@deepseek-ai', 'dsh-api-remotes', 'lib', 'client.js') },
+    // ARCH-012：现网运行宿主（0.4.0-rc.1）——同一能力落点与 wire 字段面须继续可解析（additive 字段不判红）。
+    { label: 'desktop asar 0.4.0-rc.1（当前运行宿主）', path: join(ROOT_DIR, '.inspect-host', 'live-host-0.4.0-rc.1', 'node_modules', '@deepseek-ai', 'dsh-api-remotes', 'lib', 'client.js') },
+    { label: 'npm 0.4.0-rc.1（完整 npm 树）', path: join(ROOT_DIR, '.inspect-host', 'npm-full-0.4.0-rc.1', 'node_modules', '@deepseek-ai', 'dsh-api-remotes', 'lib', 'client.js') },
   ]
   for (const tree of trees) {
     if (!existsSync(tree.path)) {

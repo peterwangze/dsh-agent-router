@@ -3,6 +3,50 @@
 > dsh-agent-router 的版本变更记录。格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/)，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 > 内部注解（提交号 / EV 编号）供追溯，用户可忽略。
 
+## v0.10.0 — 2026-12-29
+
+### 摘要
+
+**宿主 0.4.0 兼容适配（MINOR，ARCH-012）**。DSH 升级到 `0.4.0-rc.1` 后插件再次被宿主装载门**整层拒载**——`engines.dsh` 四段并集止于 `<0.4.0-0`，而宿主 0.3 段在 ARCH-010 已按「primary 开放到下一 minor」声明，0.4 是跨 minor 的硬边界（预期内）。本版续上第五代声明、登记 0.4.0 档案并把 `0.3.0` 降档 frozen；对运行宿主做逐面审计后确认**本代属 minor 级演进、插件消费面零断点**——无需改任何宿主调用代码，改动集中在声明面/注册表/看护/文档。
+
+### 审计事实（对运行中桌面宿主 `0.4.0-rc.1` 实读，2026-12-29）
+
+- 运行宿主：`cordis_inspect` Runtime.getVersion = `0.4.0-rc.1`；桌面 `app.asar`（248,395,180 B，2026-12-27）抽取 392 个 `@deepseek-ai/*` 包（`dsh-*` 全系 `0.4.0-rc.1`；cordis `4.3.0` / schemastery `3.21.0`）；npm `@deepseek-ai/dsh` dist-tags `latest = 0.4.0-rc.1`。
+- 客户端远程面：按两棵 npm 完整树的 `typert.remote-client.d.ts` → `TypertRemoteMap` 逐项统计，远程方法 **326 → 335**（净 +9；集合 diff = 移除 11 / 新增 20）。**本插件消费的 11 个方法全部仍在**：`models/catalog`、`llm/listProviders`、`llm/listConfigurableProviders`、`llm/discoverModels`、`settings/describe`、`settings/mutate`、`credentials/describe`、`credentials/set`、`credentials/unset`、`agentPresets/list`、`session/selectModel`。0.4.0 移除的 11 个 = `session/page`、`session/search`、`execHostOption/{clearSelection,setSelection,state}`、`forgePanel/{cancelWorktree,continueInProject,retryWorktree,stopCreation,worktreeBases,worktreeCleanup}`——**均为本插件未消费面**；新增的 20 个（`agentPresets/label`、`session/resumeQueue`、`session/searchStream`、`execHostOption/{connect,createWorkspace,watchHosts}`、`worktreeUi/*` ×10、`userQuestions/{holdTimeout,watchTimeout}`、`workspace/{checkResources,updateEnvironment}`）同样未消费、不登记。
+- wire schema：`models.catalog` / `llm.listProviders` / `llm.listConfigurableProviders` / `settings.describe` / `agentPresets.list` 的顶层字段全部在场；0.4.0 仅新增 additive 字段 `models.catalog.auxiliarySlots`、`models.catalog.auxiliaryAutomatic`、`credentials.describe.masked`（不消费即不登记）。
+- 服务端 ABI：11 个 ctx service（`llm` / `credentials` / `settings` / `fs` / `attachments` / `subagents` / `agentDefaultModel` / `sessionController` / `sessionProjections` / `agents` / `agentPresets`）全部仍在提供点；5 个 `dsh-*` import 符号（`defineTool` / `BlockAssembler` / `createUserMessage` / `createAssistantMessage` / `TypertRemoteService`）+ schemastery `z` 默认导出与 11 个 `dsh-*` 包全部仍在；插件订阅的 10 个 cordis 事件（`agent/created` / `agent/request` / `agent/pre-step` / `session/event` / `settings/document-updated` / `credentials/reference-updated` / `credentials/record-updated` / `llm/adapters-updated` / `llm/models-updated` / `agent-preset/selected`）全部仍在。
+- 跨代移除面（**本插件未消费，无需改码**）：`session.page` / `session.search`；`agent/request-error` → `agent/request-finish`；`AgentFactory.start(ownerCtx, request)` 新增并取代旧的 `createAgent` 服务方法路径（`AgentRegistry` 的 `create` / `resume` / `createFromData` 仍保留）；`agentCarrier` 移除；`dsh-subagent` 结构化输出符号（`STRUCTURED_OUTPUT_TOOL` 等）移除；`dsh-tools` 的 `register` 签名不变。`subagents` 服务仍只有 `startActivation`（无 `start`）——**agent 类型路由仍不可用**（既有缺陷，ARCH-011 跟踪）。
+- 锚点漂移（判据未变，宿主内部布局变化）：`selectionFor` 锚 `dsh-api-session-controller/lib/types/agent.js` → `commands.js`；`stateOf` 投影锚 `agent.js` → `dsh-agent/lib/types/model-selection.js`；S9b 两条锚仍由内容符号 fallback 命中。均走既有「可见漂移 note + 内容模式全部在场」路径。
+
+### 变更
+
+- **ARCH-012 D1｜装载门声明面续代（P0，整层拒载）**
+  - `engines.dsh` 与 11 项 `@deepseek-ai/dsh*` peer 追加第五段 `>=0.4.0-rc.1 <0.5.0-0`；`HOST_BASELINE_REGISTRY` 新增 `0.4.0`（`dsh`/`dshPackages` = `0.4.0-rc.1`，cordis `4.3.0`，schemastery `3.21.0`，`verified: ['0.4.0-rc.1']`），`0.3.0` 降档 frozen。
+  - 按 ARCH-010 上界哨兵分代策略：primary 0.4 段开放到下一 minor（`<0.5.0-0`）；0.3.0 降 frozen 后其段按规则收紧为 `>=0.3.0-rc.1 <0.3.1-0`（`0.3.1-rc.x` 起将拒载——按策略的自觉代价）。
+  - 同步：`lib/host-abi/version.js` 运行面投影 + `lib/host-abi/host-packages.js` 11 条范围 + `pnpm-lock.yaml` 8 个可选 peer specifier + `tests/host-version-snapshot.mjs` 的 `DECLARED_DSH_RANGE` 与正负例（0.4.0-rc.1 转正例；新增 `0.3.1-rc.1` / `0.5.0*` 负例；断言 111 → 118）。
+- **ARCH-012 D2｜四轴落地（无新增宿主依赖）**
+  - 轴① 不消费即不入镜像：0.4.0 新增的 `agentPresets/label`、`session/resumeQueue`、`session/searchStream`、`models/initializeDefaultModel`、转发事件 `auxiliary-model/changed`、3 个 additive schema 字段一律不登记、不消费；依赖账本仍 36 条。
+  - 轴② 版本面单点：注册表唯一权威（`tests/host-version-snapshot.mjs`）+ `lib/host-abi/version.js` 投影，值级一致由 `host-abi-health` R2-a 锁定；声明面 `engines.dsh` 与 11 peer 逐字同串。
+  - 轴③ 看护：快照结构锁（段数 === 支持代际数、逐段上下界按 status 推导）、正负例覆盖、契约/探针/雷达按 `verified` 集合与靶子实读判代。
+  - 轴④ 可调测：`DSH_BASELINE` 可选 0.4.0 / 0.3.0 / 0.2.x；真树交叉核验新增 0.4.0（asar 抽取树 + 完整 npm 树）；`host-doctor` 两种形态均 `compatible`。
+- **ARCH-012 D3｜看护与文案收口**
+  - `tests/host-wire-schema.mjs` 真树交叉核验新增 `desktop asar 0.4.0-rc.1` 与 `npm 0.4.0-rc.1` 两棵 0.4.0 树。
+  - `tests/host-doctor.mjs` 端到端候选新增 0.4.0 两形态，并更正一处过期标签（`.inspect-host/live-host` 自 ARCH-010 起是 0.3.0-rc.2 抽取树，旧标签写 0.2.2-rc.5）。
+  - `lib/service.js` agent 委派错误文案补上 `0.4.0`（实测仍只有 `startActivation`）。
+  - README 兼容矩阵新增 0.4.0 primary 行、0.3.0 改 frozen；声明面/漂移形态/维护规则示例更新到 0.4/0.5；版本面 0.9.0 → 0.10.0。`docs/cold-install-gate.md` 三方一致与分代上界示例同步。
+
+### 验证
+
+- `node tests/run-all.mjs` = **ALL 27 SUITES + 4 RUNNER MODULES PASSED**（`#SKIP 8` 全为既有环境性 skip：host-contract×6 + smoke×2）。
+- `tests/host-version-snapshot.mjs` 118；`tests/host-contract.mjs` 175（npm 完整 0.4.0 树，2 skip）/ 162（asar 0.4.0 抽取树，10 skip）/ 175（npm 完整 0.3.0 树，`DSH_BASELINE=0.3.0`）；`tests/host-abi-health.mjs` 257；`tests/host-wire-schema.mjs` 39（含两棵 0.4.0 真树交叉核验）；`tests/host-radar.mjs` 66；`tests/routing-paths.mjs` 120。
+- `node scripts/host-doctor.mjs --host-source <npm 完整 0.4.0 树>` = **compatible**：必须改 0、建议改 5（2 个 additive 转发事件 + 3 个 additive 字段）、类型锚可验。
+- `node scripts/host-doctor.mjs --host-source <asar 抽取 0.4.0 树>` = **compatible**：必须改 0、建议改 7（整树无 `.d.ts` → 8 项类型锚不可验 + 2 事件 + 3 字段）。
+- 隔离冷装（发布资产解包后 `dsh plugin --profile sandbox add <解包目录>` + `--dump-config`）= GREEN，`dsh-agent-router` 段在场。
+
+### 破坏性变更
+
+- 无公开 API / 用户配置项 / 存储格式变更。`devDependencies` 仍为 `^0.2.0-rc.2` 系（仅本地测试树，不随包分发）。声明面**新增** 0.4 代（开放到 `<0.5.0-0`），同时 0.3 代降 frozen 后段上界收紧为 `<0.3.1-0`。**注意**：`0.3.1-rc.x` 起将被拒载（frozen 收紧）；同 minor 未实测构建（如 `0.4.1-rc.1`）在宿主装载门 `includePrerelease:true` 口径下可装载、协商态为 `compatible-unknown` 黄徽章（stock/npm/pnpm 语义下该预发布不被范围接纳）。`agent` 类型路由仍不可用（既有缺陷，ARCH-011）。
+
 ## v0.9.0 — 2026-12-16
 
 ### 摘要

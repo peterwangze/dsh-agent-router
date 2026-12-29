@@ -9,7 +9,7 @@
 
 在 $TEMP 沙箱（DSH_HOME 重定向）内对仓库做**冷装**（`dsh plugin --profile <name> add <repo>`，
 link: 形态——manifest 实时读自仓库树），再以 headless `--dump-config` 启动**同一宿主运行时**
-（npm 全局树 dsh，本机 PATH 实读 `0.2.1-rc.2`；桌面宿主实测主基线 `0.2.2-rc.1`——两者均在
+（npm 全局树 dsh，本机 PATH 实读 `0.2.1-rc.2`；桌面宿主当前实测主基线 `0.4.0-rc.1`——两者均在
 声明面逐代并集内），断言宿主 app-boot 装载门对 `dsh-agent-router` 放行。
 
 | 面 | 绿（放行） | 红（拒载） |
@@ -35,8 +35,8 @@ node scripts/cold-install-gate.mjs --expect-skip  # 红演示（判别力自证�
 `--revert-pkg <pkg>`（默认 `@deepseek-ai/dsh-settings`）/ `--revert-range <range>`
 （默认 `^0.1.5-rc.2`）/ `--dsh <command>`（默认走 PATH）。
 
-前置：PATH 上有 `dsh`（本机实读 `0.2.1-rc.2`，属声明并集中段；桌面主基线 `0.2.2-rc.1`
-为另一段，两代均由并集准入）与 pnpm（宿主 plugin-manager 拉起安装用）。
+前置：PATH 上有 `dsh`（本机实读 `0.2.1-rc.2`，属声明并集中段；桌面当前主基线 `0.4.0-rc.1`
+为最新一段，两代均由并集准入）与 pnpm（宿主 plugin-manager 拉起安装用）。
 缺 dsh / 冷装失败 / profile 未生成 / 启动超时 → 明确错误 + exit 1（P8 可观测，不静默）。
 
 **输出与留证**：结构化结论（`COLD-INSTALL-GATE-RESULT {…}` JSON 行 + exit
@@ -76,12 +76,12 @@ node scripts/cold-install-gate.mjs --expect-skip  # 红演示（判别力自证�
 HD-001 收口要求 package.json（11 项声明）× `HOST_BASELINE_REGISTRY` × README 基线集表
 **逐项一致**。**ARCH-007 语义演进**：声明面从 ARCH-006 的「单区间 + 覆盖判据
 （`declaredRangeCovers`，镜像宿主装载门 `semver.satisfies(..., {includePrerelease:true})`）」
-改为**逐代并集**——`>=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.1 <0.2.2-0 || >=0.2.2-rc.1 <0.2.3-0 || >=0.3.0-rc.1 <0.4.0-0`，
+改为**逐代并集**——`>=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.1 <0.2.2-0 || >=0.2.2-rc.1 <0.2.3-0 || >=0.3.0-rc.1 <0.3.1-0 || >=0.4.0-rc.1 <0.5.0-0`，
 按 **stock semver 语义**（npm / pnpm / 插件市场判定口径，无 `includePrerelease`）逐段准入；
 `tests/host-contract.mjs` 的覆盖判据 `declaredRangeCovers` 仍经文本提取消费
 `tests/host-version-snapshot.mjs` 的同一 `caretRangeContains`，ARCH-007 起该谓词兼承
 并集/stock 语义，S3「范围收敛且覆盖 primary」判据继续有效；
-每个被支持代际一段，主基线 = 注册表 primary `0.3.0`，frozen 项 `0.2.0` / `0.2.1` / `0.2.2` 由各自的
+每个被支持代际一段，主基线 = 注册表 primary `0.4.0`（ARCH-012 起），frozen 项 `0.2.0` / `0.2.1` / `0.2.2` / `0.3.0` 由各自的
 同代际段准入；`0.1.5` 为历史冻结项、低于声明面下限，**不在并集内**（注册表保留该档案项，
 但声明面不承诺准入）。**D5 起因**：单区间 `>=0.2.0-rc.2 <0.2.3-0` 在 stock 语义下只接纳
 `0.2.0-rc.2`，拒绝 `0.2.1-rc.2` / `0.2.2-rc.1`（仅装载门的 `includePrerelease` 放行），
@@ -89,17 +89,17 @@ HD-001 收口要求 package.json（11 项声明）× `HOST_BASELINE_REGISTRY` ×
 
 **ARCH-010 分代上界策略（段宽）**：frozen 代际封闭到下一 patch（`<major.minor.(patch+1)-0`，
 历史线不再演进，收紧无成本）；**primary 代际开放到下一 minor**（`<major.(minor+1).0-0`，
-0.3 段 = `>=0.3.0-rc.1 <0.4.0-0`）——宿主的同 minor 后续补丁/预发布不再因声明面整层拒载；
-跨 minor 仍是硬边界（`0.4.0-0` 起拒载）。段宽由 `tests/host-version-snapshot.mjs` 按
-档案项 `status` 推导并逐段断言，`0.3.0` 作为「同 minor 补丁」正例、`0.4.0*` 作为跨 minor 负例。
+0.4 段 = `>=0.4.0-rc.1 <0.5.0-0`；0.3 段降 frozen 后按同规则收紧为 `>=0.3.0-rc.1 <0.3.1-0`）——宿主装载门（`includePrerelease:true`）下同 minor 后续补丁/预发布不再因声明面整层拒载（**stock 语义下 `0.4.1-rc.1` 仍不满足该并集**——semver 预发布门控的已知缺口，仅影响安装器/市场判定）；
+跨 minor 仍是硬边界（`0.5.0-0` 起拒载）。段宽由 `tests/host-version-snapshot.mjs` 按
+档案项 `status` 推导并逐段断言：`0.4.0-rc.1`（同元组）在 stock 与 includePrerelease 两口径均被接纳，`0.4.1-rc.1`（同 minor 非实测补丁）**仅在宿主装载门 includePrerelease 口径下被接纳**（stock 拒绝），`0.5.0*` 与 `0.3.1-rc.1`（降档后收紧）为负例。
 
 该口径**已由 `tests/host-version-snapshot.mjs` 既有断言机器覆盖**（不重复造轮子）；
 核对凭据 = 以下断言族（跑 `node tests/host-version-snapshot.mjs`，绿 = 一致）：
 
 | 三方边 | 断言（`ok` 行文本，ARCH-007 后口径） | 数量 |
 |---|---|---|
-| 并集 → 支持代际（stock 正例） | `stock satisfies: every peer/runtime declared range (<并集>) admits ALL supported baselines under stock semantics (no includePrerelease crutch)`；逐项 `stock satisfies: baseline <id> …` | 1 + 3 |
-| 并集 → 代际外版本（负例） | `stock satisfies: out-of-scope <ver> is NOT in the declared union`（`0.2.3-0` / `0.2.3` / `0.4.0-0` / `0.4.0-rc.1` / `0.4.0` / `0.1.5-rc.2` / `0.2.1-alpha.5`；**`0.3.0` 已转正例**——primary 段开放到 `<0.4.0-0`） | 7 |
+| 并集 → 支持代际（stock 正例） | `stock satisfies: every peer/runtime declared range (<并集>) admits ALL supported baselines under stock semantics (no includePrerelease crutch)`；逐项 `stock satisfies: baseline <id> …` | 1 + 5 |
+| 并集 → 代际外版本（负例） | `stock satisfies: out-of-scope <ver> is NOT in the declared union`（`0.2.3-0` / `0.2.3` / `0.3.1-0` / `0.3.1-rc.1` / `0.5.0-0` / `0.5.0-rc.1` / `0.5.0` / `0.1.5-rc.2` / `0.2.1-alpha.5`；**`0.4.0-rc.1` 已转正例**——primary 段开放到 `<0.5.0-0`；`0.3.1-rc.1` 因 0.3.0 降 frozen 而收紧为负例） | 9 |
 | 并集 → 结构锁（防漏代际） | `declared range has exactly one segment per supported registry generation …` + `declared segments are derived 1:1 from supported generations …` + 每段准入自身 `dshPackages` | 3 |
 | package.json → 注册表（逐项） | `peerDep/dep @deepseek-ai/<pkg> records the common declared range (<并集>)`（8 项 optional peer + 3 项运行时 peer；平台 2 项 `^` 范围另判） | 11 |
 | 注册表 → README（行级） | 每项 `README §5: registry entry <id> has exactly one table row` + `README §5: row <id> mirrors registry (status=…, dsh=…, dsh-*=…, cordis=…, schemastery=…)`；`exactly one primary baseline row`；primary 行 `baseline id` / `status cell declares primary（当前）` / 四值列（dsh、dsh-*、cordis、schemastery）逐列相等 | 16 |

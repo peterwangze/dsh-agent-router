@@ -121,7 +121,12 @@ console.log('ARCH-009 live-host + host-doctor（运行宿主解析 × 三态退�
 {
   const candidates = [
     { label: 'npm 0.2.2-rc.1', root: join(ROOT_DIR, '.inspect-host', 'npm-0.2.2-rc.1', 'node_modules', '@deepseek-ai') },
-    { label: 'desktop asar 0.2.2-rc.5（抽取布局）', root: join(ROOT_DIR, '.inspect-host', 'live-host', 'node_modules', '@deepseek-ai') },
+    // ARCH-012 更正标签：`.inspect-host/live-host` 自 ARCH-010 起是 0.3.0-rc.2 的抽取产物
+    // （旧标签「desktop asar 0.2.2-rc.5」是过期文案，路径与断言本身不受影响）。
+    { label: 'desktop asar 0.3.0-rc.2（抽取布局）', root: join(ROOT_DIR, '.inspect-host', 'live-host', 'node_modules', '@deepseek-ai') },
+    // ARCH-012：现网运行宿主 0.4.0-rc.1 的抽取树 + 完整 npm 树（含 .d.ts；bundled 树类型锚不可验）。
+    { label: 'desktop asar 0.4.0-rc.1（抽取布局，当前运行宿主）', root: join(ROOT_DIR, '.inspect-host', 'live-host-0.4.0-rc.1', 'node_modules', '@deepseek-ai') },
+    { label: 'npm 0.4.0-rc.1（完整树）', root: join(ROOT_DIR, '.inspect-host', 'npm-full-0.4.0-rc.1', 'node_modules', '@deepseek-ai') },
   ]
   const available = candidates.filter((candidate) => existsSync(join(candidate.root, 'dsh-api-remotes', 'lib', 'client.js')))
   if (available.length === 0) {
